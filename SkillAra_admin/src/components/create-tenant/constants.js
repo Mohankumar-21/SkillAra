@@ -1,0 +1,134 @@
+export const WIZARD_STEPS = [
+  {
+    id: 1,
+    label: "Organization",
+    short: "Info",
+    description: "Basic details about the learning organization",
+  },
+  {
+    id: 2,
+    label: "Subdomain",
+    short: "URL",
+    description: "Choose a unique workspace URL",
+  },
+  {
+    id: 3,
+    label: "Branding",
+    short: "Brand",
+    description: "Logo, colors, and welcome message",
+  },
+  {
+    id: 4,
+    label: "Plan",
+    short: "Plan",
+    description: "Select a subscription plan",
+  },
+  {
+    id: 5,
+    label: "Owner",
+    short: "Owner",
+    description: "Organization owner — welcome email with temporary password",
+  },
+  {
+    id: 6,
+    label: "Review",
+    short: "Review",
+    description: "Confirm and create the workspace",
+  },
+];
+
+export const RESERVED_SUBDOMAINS = new Set([
+  "www",
+  "admin",
+  "api",
+  "app",
+  "mail",
+  "support",
+  "help",
+  "blog",
+  "status",
+  "cdn",
+  "static",
+  "assets",
+]);
+
+export const COUNTRIES = [
+  { code: "US", name: "United States", currency: "USD", timezone: "America/New_York" },
+  { code: "GB", name: "United Kingdom", currency: "GBP", timezone: "Europe/London" },
+  { code: "IN", name: "India", currency: "INR", timezone: "Asia/Kolkata" },
+  { code: "CA", name: "Canada", currency: "CAD", timezone: "America/Toronto" },
+  { code: "AU", name: "Australia", currency: "AUD", timezone: "Australia/Sydney" },
+  { code: "DE", name: "Germany", currency: "EUR", timezone: "Europe/Berlin" },
+  { code: "SG", name: "Singapore", currency: "SGD", timezone: "Asia/Singapore" },
+  { code: "AE", name: "United Arab Emirates", currency: "AED", timezone: "Asia/Dubai" },
+];
+
+export const TIMEZONES = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
+
+export const CURRENCIES = ["USD", "EUR", "GBP", "INR", "CAD", "AUD", "SGD", "AED"];
+
+export const PLAN_DISPLAY = {
+  FREE: { label: "Free", description: "For individuals getting started", recommended: false },
+  BASIC: { label: "Starter", description: "Growing academies & teams", recommended: true },
+  PREMIUM: { label: "Professional", description: "Scale with advanced AI", recommended: false },
+  ENTERPRISE: {
+    label: "Enterprise",
+    description: "Custom limits & dedicated support",
+    recommended: false,
+    contactSales: true,
+  },
+};
+
+export const PLAN_FEATURES = [
+  { key: "students", label: "Students" },
+  { key: "instructors", label: "Instructors" },
+  { key: "courses", label: "Courses" },
+  { key: "storage", label: "Storage" },
+  { key: "aiCredits", label: "AI Credits" },
+  { key: "liveClasses", label: "Live Classes" },
+  { key: "certificates", label: "Certificates" },
+  { key: "community", label: "Community" },
+  { key: "analytics", label: "Analytics" },
+];
+
+export const INITIAL_FORM = {
+  tenant_name: "",
+  orgTypeId: "",
+  industry: "",
+  website: "",
+  email: "",
+  phone: "",
+  country: "",
+  timezone: "",
+  currency: "",
+  sub_domain: "",
+  logo: null,
+  favicon: null,
+  primaryColor: "#4F46E5",
+  secondaryColor: "#7C3AED",
+  welcomeMessage: "",
+  planId: "",
+  owner_first: "",
+  owner_last: "",
+  owner_email: "",
+  owner_phone: "",
+  owner_password: "",
+  owner_confirm: "",
+  owner_role: "TENANT_ADMIN",
+  status: true,
+};
