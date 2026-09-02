@@ -103,7 +103,6 @@ export function toPublicUser(user, ctx = null) {
   const roleLabel = roleDoc?.name || (isTenantAdmin ? "Organization Owner" : "—");
 
   const departmentDoc = doc.departmentId ? ctx?.masterMap?.get(String(doc.departmentId)) : null;
-  const designationDoc = doc.designationId ? ctx?.masterMap?.get(String(doc.designationId)) : null;
 
   return {
     id: doc._id,
@@ -120,21 +119,32 @@ export function toPublicUser(user, ctx = null) {
     phone: doc.phone || "",
     employeeId: doc.employeeId || "",
     departmentId: doc.departmentId ? String(doc.departmentId) : null,
-    designationId: doc.designationId ? String(doc.designationId) : null,
     department: departmentDoc?.name || null,
-    designation: designationDoc?.name || null,
     profilePhoto: doc.profilePhoto || "",
     isDefaultPassword,
     isTenantAdmin,
+    /**
+     * Effective permission map ({ moduleId: [actions] }) from the user's tenant role.
+     * The client uses this to decide which navigation and controls to render — the
+     * server still enforces every action independently. Only attached for the
+     * signed-in user's own session payload, so user listings stay small.
+     */
+    ...(ctx?.includePermissions ? { permissions: roleDoc?.permissions || {} } : {}),
     createdAt: doc.createdAt,
   };
 }
 
-export async function toPublicUsers(users, tenantId) {
+/**
+ * @param {Array} users
+ * @param {string} tenantId
+ * @param {{includePermissions?: boolean}} [options] pass includePermissions for
+ *   session payloads (/login, /me) so the client can render role-aware navigation.
+ */
+export async function toPublicUsers(users, tenantId, options = {}) {
   const tenant = await Tenant.findById(tenantId).select("roles");
   const roleMap = new Map((tenant?.roles || []).map((r) => [String(r._id), r]));
   const { map: masterMap } = await attachMasterLabelsToUsers(users, tenantId);
-  const ctx = { roleMap, masterMap };
+  const ctx = { roleMap, masterMap, includePermissions: Boolean(options.includePermissions) };
   return users.map((u) => toPublicUser(u, ctx));
 }
 
@@ -152,18 +162,6 @@ export async function applyUserProfileFields(updates, body, tenantId) {
       const check = await validateMasterDataRef(tenantId, "department", body.departmentId);
       if (check.error) return check.error;
       updates.departmentId = check.doc._id;
-    } else {
-      return "MASTER_DATA_NOT_FOUND";
-    }
-  }
-
-  if (body.designationId !== undefined) {
-    if (!body.designationId) {
-      updates.designationId = null;
-    } else if (OBJECT_ID_RE.test(String(body.designationId))) {
-      const check = await validateMasterDataRef(tenantId, "designation", body.designationId);
-      if (check.error) return check.error;
-      updates.designationId = check.doc._id;
     } else {
       return "MASTER_DATA_NOT_FOUND";
     }

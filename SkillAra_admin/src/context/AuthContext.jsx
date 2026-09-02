@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   bootstrapSession,
-  getMe,
   logout as apiLogout,
   superAdminLogin,
   verifySuperAdminMfa,

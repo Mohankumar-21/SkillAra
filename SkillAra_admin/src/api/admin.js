@@ -1,5 +1,6 @@
 import api, { clearAccessToken, getData, refreshAccessToken, setAccessToken } from "./client.js";
 import { normalizePlans } from "../components/create-tenant/utils.js";
+import { createInflightDedupe } from "../lib/dedupeFetch.js";
 
 function storeAccessToken(data) {
   if (data?.accessToken) setAccessToken(data.accessToken);
@@ -75,9 +76,13 @@ export async function resetTenantAdminPassword(tenantId) {
   return getData(res);
 }
 
-export async function fetchTenants() {
+const fetchTenantsOnce = createInflightDedupe(async () => {
   const res = await api.get("/api/tenants");
   return getData(res);
+});
+
+export async function fetchTenants() {
+  return fetchTenantsOnce("list");
 }
 
 export async function fetchTenant(id) {
@@ -95,17 +100,25 @@ export async function updateTenantStatus(id, status) {
   return getData(res);
 }
 
-export async function fetchPlans() {
+const fetchPlansOnce = createInflightDedupe(async () => {
   const res = await api.get("/api/plans");
   return normalizePlans(getData(res));
+});
+
+export async function fetchPlans() {
+  return fetchPlansOnce("list");
 }
 
-export async function fetchOrganizationTypes({ activeOnly = true } = {}) {
+const fetchOrganizationTypesOnce = createInflightDedupe(async (activeOnly) => {
   const res = await api.get("/api/organization-types", {
     params: activeOnly ? {} : { activeOnly: "false" },
   });
   const data = getData(res);
   return data?.organizationTypes ?? data ?? [];
+});
+
+export async function fetchOrganizationTypes({ activeOnly = true } = {}) {
+  return fetchOrganizationTypesOnce(activeOnly ? "active" : "all", activeOnly);
 }
 
 export async function createOrganizationType(payload) {
@@ -130,23 +143,23 @@ export async function fetchUsers(params = {}) {
   return getData(res);
 }
 
-export async function createUser(payload) {
-  const res = await api.post("/api/users", payload);
+export async function createUser(payload, params = {}) {
+  const res = await api.post("/api/users", payload, { params });
   return getData(res);
 }
 
-export async function updateUser(id, payload) {
-  const res = await api.patch(`/api/users/${id}`, payload);
+export async function updateUser(id, payload, params = {}) {
+  const res = await api.patch(`/api/users/${id}`, payload, { params });
   return getData(res);
 }
 
-export async function updateUserStatus(id, status) {
-  const res = await api.patch(`/api/users/${id}/status`, { status });
+export async function updateUserStatus(id, status, params = {}) {
+  const res = await api.patch(`/api/users/${id}/status`, { status }, { params });
   return getData(res);
 }
 
-export async function deleteUser(id) {
-  const res = await api.delete(`/api/users/${id}`);
+export async function deleteUser(id, params = {}) {
+  const res = await api.delete(`/api/users/${id}`, { params });
   return getData(res);
 }
 
@@ -204,11 +217,36 @@ export async function resolveTenant(subdomain) {
 
 export async function checkSubdomainAvailability(subdomain) {
   try {
-    await api.get(`/api/tenants/check/${encodeURIComponent(subdomain)}`);
-    return { available: false };
+    const res = await api.get(`/api/tenants/check/${encodeURIComponent(subdomain)}`);
+    const data = getData(res) || {};
+    const reserved = data.reserved === true;
+    const exists = data.exists === true;
+    const available =
+      data.available === true || (!exists && !reserved && data.available !== false);
+    return {
+      available,
+      exists,
+      reserved,
+      invalid: false,
+      ...data,
+    };
   } catch (err) {
-    if (err.response?.status === 404) return { available: true };
-    if (err.response?.status === 400) return { available: false, invalid: true };
+    // Legacy servers returned 404 TENANT_WORKSPACE_NOT_FOUND when free.
+    const payload = err?.response?.data;
+    const key = payload?.message?.errorKey;
+    const data = payload?.data || {};
+    if (
+      err?.response?.status === 404 &&
+      (key === "TENANT_WORKSPACE_NOT_FOUND" || data.exists === false)
+    ) {
+      return {
+        available: true,
+        exists: false,
+        reserved: false,
+        invalid: false,
+        sub_domain: subdomain,
+      };
+    }
     throw err;
   }
 }
@@ -297,5 +335,30 @@ export async function updateMasterDataItem(id, payload) {
 
 export async function deleteMasterDataItem(id) {
   const res = await api.delete(`/api/master-data/${id}`);
+  return getData(res);
+}
+
+export async function fetchPlatformCourses(params = {}) {
+  const res = await api.get("/api/superadmin/courses", { params });
+  return { items: getData(res) };
+}
+
+export async function fetchPlatformCourseStats() {
+  const res = await api.get("/api/superadmin/courses/stats");
+  return getData(res);
+}
+
+export async function blockPlatformCourse(id, reason) {
+  const res = await api.post(`/api/superadmin/courses/${id}/block`, { reason });
+  return getData(res);
+}
+
+export async function unblockPlatformCourse(id) {
+  const res = await api.post(`/api/superadmin/courses/${id}/unblock`);
+  return getData(res);
+}
+
+export async function unpublishPlatformCourse(id) {
+  const res = await api.post(`/api/superadmin/courses/${id}/unpublish`);
   return getData(res);
 }

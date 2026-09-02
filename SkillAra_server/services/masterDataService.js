@@ -8,6 +8,7 @@ import {
   getTenantFieldForCategory,
   isValidMasterCategory,
   MASTER_DATA_CATEGORIES,
+  normalizeMasterSeed,
 } from "../data/masterDataCatalog.js";
 
 function ensureArray(tenant, field) {
@@ -53,8 +54,10 @@ export function listMasterCategories() {
   }));
 }
 
-async function loadTenantForMasterData(tenantId) {
-  return Tenant.findById(tenantId);
+async function loadTenantForMasterData(tenantId, session) {
+  const query = Tenant.findById(tenantId);
+  if (session) query.session(session);
+  return query;
 }
 
 function getCategoryForItem(tenant, id) {
@@ -65,9 +68,38 @@ function getCategoryForItem(tenant, id) {
   return null;
 }
 
-export async function seedTenantMasterData(tenantId) {
-  const tenant = await loadTenantForMasterData(tenantId);
+function formatAssignedUsers(users, totalCount) {
+  const names = users
+    .map((user) => {
+      const name = String(user.name || user.email || "User").trim();
+      return user.email ? `${name} (${user.email})` : name;
+    })
+    .filter(Boolean);
+
+  const shown = names.slice(0, 3);
+  const remaining = Math.max(0, totalCount - shown.length);
+  const suffix = remaining > 0 ? `, and ${remaining} more` : "";
+  return shown.length ? `Assigned to ${totalCount} user(s): ${shown.join(", ")}${suffix}.` : "This item is assigned to users and cannot be deleted.";
+}
+
+function applySeedCodeDescription(existing, seed) {
+  let changed = false;
+  if (!String(existing.code || "").trim() && seed.code) {
+    existing.code = seed.code;
+    changed = true;
+  }
+  if (!String(existing.description || "").trim() && seed.description) {
+    existing.description = seed.description;
+    changed = true;
+  }
+  return changed;
+}
+
+export async function seedTenantMasterData(tenantId, { session } = {}) {
+  const tenant = await loadTenantForMasterData(tenantId, session);
   if (!tenant) return [];
+
+  if (tenant.masterDataInitialized === true) return [];
 
   let changed = false;
   const created = [];
@@ -77,14 +109,20 @@ export async function seedTenantMasterData(tenantId) {
     if (!seeds.length) continue;
 
     const items = ensureArray(tenant, category.tenantField);
-    for (const [index, name] of seeds.entries()) {
-      const existing = findItemByName(items, name);
+    for (const [index, rawSeed] of seeds.entries()) {
+      const seed = normalizeMasterSeed(rawSeed);
+      if (!seed.name) continue;
+
+      const existing = findItemByName(items, seed.name);
       if (existing) {
+        if (applySeedCodeDescription(existing, seed)) changed = true;
         created.push(normalizeMasterDataItem(existing, category.key, tenantId));
         continue;
       }
       items.push({
-        name,
+        name: seed.name,
+        code: seed.code,
+        description: seed.description,
         status: "active",
         sortOrder: index,
       });
@@ -95,7 +133,11 @@ export async function seedTenantMasterData(tenantId) {
     }
   }
 
-  if (changed) await tenant.save();
+  tenant.masterDataInitialized = true;
+  if (changed || tenant.isModified("masterDataInitialized")) {
+    await tenant.save(session ? { session } : undefined);
+  }
+
   return created;
 }
 
@@ -157,8 +199,6 @@ export async function migrateLegacyTenantMasterData() {
 export async function listMasterDataItems(tenantId, category, { status = null } = {}) {
   if (!isValidMasterCategory(category)) return null;
 
-  await seedTenantMasterData(tenantId);
-
   const tenant = await loadTenantForMasterData(tenantId);
   if (!tenant) return [];
 
@@ -202,9 +242,17 @@ export async function createMasterDataItem(tenantId, payload) {
 
   if (findItemByName(items, name)) return { error: "MASTER_DATA_NAME_EXISTS" };
 
+  const code = String(payload.code || "").trim();
+  if (code) {
+    const dupCode = items.find(
+      (entry) => String(entry.code || "").trim().toLowerCase() === code.toLowerCase()
+    );
+    if (dupCode) return { error: "MASTER_DATA_CODE_EXISTS" };
+  }
+
   items.push({
     name,
-    code: String(payload.code || "").trim(),
+    code,
     description: String(payload.description || "").trim(),
     status: payload.status === "inactive" ? "inactive" : "active",
     sortOrder: Number.isFinite(Number(payload.sortOrder)) ? Number(payload.sortOrder) : items.length,
@@ -234,7 +282,18 @@ export async function updateMasterDataItem(tenantId, id, updates) {
     if (duplicate) return { error: "MASTER_DATA_NAME_EXISTS" };
     item.name = name;
   }
-  if (updates.code !== undefined) item.code = String(updates.code).trim();
+  if (updates.code !== undefined) {
+    const code = String(updates.code).trim();
+    if (code) {
+      const dupCode = items.find(
+        (entry) =>
+          String(entry.code || "").trim().toLowerCase() === code.toLowerCase() &&
+          String(entry._id) !== String(id)
+      );
+      if (dupCode) return { error: "MASTER_DATA_CODE_EXISTS" };
+    }
+    item.code = code;
+  }
   if (updates.description !== undefined) item.description = String(updates.description).trim();
   if (updates.status !== undefined) {
     item.status = updates.status === "inactive" ? "inactive" : "active";
@@ -251,13 +310,59 @@ export async function deleteMasterDataItem(tenantId, id) {
   const found = await getMasterDataItemById(tenantId, id);
   if (!found) return { error: "MASTER_DATA_NOT_FOUND" };
 
-  const { category, tenant } = found;
+  const { category, item, tenant } = found;
+  console.info("[master-data:delete] requested", {
+    tenantId: String(tenantId),
+    category,
+    id: String(id),
+    name: item.name,
+  });
+
   const inUse = await countMasterDataUsage(tenantId, category, id);
-  if (inUse > 0) return { error: "MASTER_DATA_IN_USE" };
+  if (inUse > 0) {
+    const cat = getMasterCategory(category);
+    const assignedUsers = cat?.userField
+      ? await User.find({ tenantId, [cat.userField]: id })
+          .select("name email status")
+          .sort({ name: 1 })
+          .lean()
+      : [];
+
+    return {
+      error: "MASTER_DATA_IN_USE",
+      assignedCount: inUse,
+      assignedUsers,
+      detail: formatAssignedUsers(assignedUsers, inUse),
+    };
+  }
 
   const field = getTenantFieldForCategory(category);
-  tenant[field] = ensureArray(tenant, field).filter((entry) => String(entry._id) !== String(id));
-  await tenant.save();
+  await Tenant.updateOne(
+    { _id: tenantId },
+    {
+      $pull: { [field]: { _id: item._id } },
+      $set: { masterDataInitialized: true },
+    }
+  );
+
+  // Keep legacy collection in sync so startup/migrate cannot resurrect deleted items.
+  try {
+    await TenantMasterData.deleteMany({
+      tenantId,
+      category,
+      $or: [{ _id: id }, { name: item.name }],
+    });
+  } catch {
+    // Legacy collection may not exist — ignore.
+  }
+
+  console.info("[master-data:delete] completed", {
+    tenantId: String(tenantId),
+    category,
+    id: String(id),
+    name: item.name,
+  });
+
   return { ok: true };
 }
 
@@ -282,10 +387,10 @@ export async function loadMasterDataMap(tenantId, ids) {
   const uniqueIds = [...new Set((ids || []).filter(Boolean).map(String))];
   if (!uniqueIds.length) return new Map();
 
-  const tenant = await Tenant.findById(tenantId).select("departments designations");
+  const tenant = await Tenant.findById(tenantId).select("departments");
   if (!tenant) return new Map();
 
-  const all = [...(tenant.departments || []), ...(tenant.designations || [])];
+  const all = [...(tenant.departments || [])];
   const idSet = new Set(uniqueIds);
   return new Map(
     all.filter((item) => idSet.has(String(item._id))).map((item) => [String(item._id), item])
@@ -297,7 +402,6 @@ export async function attachMasterLabelsToUsers(users, tenantId) {
   users.forEach((u) => {
     const doc = u.toObject ? u.toObject() : u;
     if (doc.departmentId) ids.push(doc.departmentId);
-    if (doc.designationId) ids.push(doc.designationId);
   });
   const map = await loadMasterDataMap(tenantId, ids);
   return { map };

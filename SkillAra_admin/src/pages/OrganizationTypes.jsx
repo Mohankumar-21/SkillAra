@@ -1,28 +1,45 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import Breadcrumb from "../components/ui/Breadcrumb.jsx";
 import Drawer from "../components/ui/Drawer.jsx";
 import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
-import FilterBar from "../components/ui/FilterBar.jsx";
 import Pagination from "../components/ui/Pagination.jsx";
-import { EmptyState, TableSkeleton } from "../components/ui/OrgBadges.jsx";
+import FilterBar from "../components/ui/FilterBar.jsx";
+import Icon from "../components/ui/Icon.jsx";
 import { TableAction, TableActions } from "../components/ui/TableActions.jsx";
 import { useToast } from "../components/ui/Toast.jsx";
 import { usePagination } from "../hooks/usePagination.js";
 import { useOrganizationTypes } from "../hooks/useOrganizationTypes.js";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  PageHeader,
+  Select,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  Td,
+  Th,
+  Tr,
+} from "../components/ui/primitives.jsx";
 
-const inputClass = "admin-input";
+const CODE_RE = /^[A-Z0-9]{3}$/;
 
-function StatusBadge({ status }) {
-  return (
-    <span
-      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-        status === "active" ? "bg-emerald-100 text-emerald-600" : "bg-slate-100 text-slate-600"
-      }`}
-    >
-      {status === "active" ? "Active" : "Inactive"}
-    </span>
-  );
+function suggestCode(name) {
+  const words = String(name || "")
+    .trim()
+    .split(/[\s-_]+/)
+    .filter(Boolean);
+  let code = words
+    .map((w) => w[0] || "")
+    .join("")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  if (code.length < 3) {
+    code = (code + String(name || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase()).slice(0, 3);
+  }
+  return code.slice(0, 3).padEnd(3, "X");
 }
 
 export default function OrganizationTypes() {
@@ -36,18 +53,17 @@ export default function OrganizationTypes() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({ name: "", code: "", description: "", status: "active" });
+  const [form, setForm] = useState({ name: "", code: "", status: "active" });
+  const [errors, setErrors] = useState({});
 
   const filtered = useMemo(() => {
     let list = [...items];
     const q = search.trim().toLowerCase();
     if (q) {
       list = list.filter(
-        (i) =>
-          i.name.toLowerCase().includes(q) ||
-          (i.code || "").toLowerCase().includes(q) ||
-          (i.description || "").toLowerCase().includes(q)
+        (i) => i.name.toLowerCase().includes(q) || (i.code || "").toLowerCase().includes(q)
       );
     }
     if (statusFilter !== "all") list = list.filter((i) => i.status === statusFilter);
@@ -55,23 +71,25 @@ export default function OrganizationTypes() {
     return list;
   }, [items, search, statusFilter]);
 
-  const { page, setPage, pageSize, setPageSize, totalPages, totalItems, pagedItems } = usePagination(
-    filtered,
-    { resetDeps: [search, statusFilter] }
-  );
+  const { page, setPage, pageSize, setPageSize, totalPages, totalItems, pagedItems } =
+    usePagination(filtered, { resetDeps: [search, statusFilter] });
+
+  const filtersActive = Boolean(search.trim()) || statusFilter !== "all";
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("all");
+  };
 
   const openCreate = () => {
-    setForm({ name: "", code: "", description: "", status: "active" });
+    setForm({ name: "", code: "", status: "active" });
+    setErrors({});
     setSearchParams({ panel: "create" });
   };
 
   const openEdit = (item) => {
-    setForm({
-      name: item.name,
-      code: item.code || "",
-      description: item.description || "",
-      status: item.status,
-    });
+    setForm({ name: item.name, code: String(item.code || "").toUpperCase(), status: item.status });
+    setErrors({});
     setSearchParams({ panel: "edit", id: item.id });
   };
 
@@ -79,34 +97,29 @@ export default function OrganizationTypes() {
 
   const saveItem = async (e) => {
     e.preventDefault();
+
     const name = form.name.trim();
-    if (name.length < 2) {
-      toast("Name must be at least 2 characters", "error");
-      return;
-    }
+    const code = form.code.trim().toUpperCase() || suggestCode(name);
+    const nextErrors = {};
+
+    if (name.length < 2) nextErrors.name = "Name must be at least 2 characters.";
+    if (!CODE_RE.test(code)) nextErrors.code = "Code must be exactly 3 letters or numbers.";
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
     try {
       if (panel === "create") {
-        await createItem({
-          name,
-          code: form.code.trim(),
-          description: form.description.trim(),
-          status: form.status,
-        });
+        await createItem({ name, code, status: form.status });
         toast("Organization type created", "success");
       } else if (panel === "edit" && itemId) {
-        await updateItem(itemId, {
-          name,
-          code: form.code.trim(),
-          description: form.description.trim(),
-          status: form.status,
-        });
+        await updateItem(itemId, { name, code, status: form.status });
         toast("Organization type updated", "success");
       }
       closePanel();
     } catch {
-      toast("Could not save. Check for duplicate names.", "error");
+      setErrors({ name: "Could not save. That name or code may already exist." });
     } finally {
       setSubmitting(false);
     }
@@ -114,194 +127,231 @@ export default function OrganizationTypes() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
+    setDeleting(true);
     try {
       await deleteItem(deleteTarget.id);
-      toast("Deleted successfully", "success");
+      toast("Organization type deleted", "success");
+      setDeleteTarget(null);
     } catch {
-      toast("Cannot delete — type may be assigned to organizations", "error");
+      toast("Could not delete. This type may still be assigned to organizations.", "error");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
-    setDeleteTarget(null);
   };
 
   const panelOpen = panel === "create" || panel === "edit";
-  const panelTitle = panel === "create" ? "Add organization type" : "Edit organization type";
+  const inUseCount = items.find((i) => i.id === itemId)?.organizationCount ?? 0;
 
   return (
-    <div>
-      <Breadcrumb items={[{ label: "Platform", to: "/" }, { label: "Organization types" }]} />
-
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Organization types</h1>
-          <p className="mt-1 text-slate-500">
-            Manage organization types used when creating tenants. Each tenant stores the selected type&apos;s MongoDB ID.
-          </p>
-        </div>
-        <button type="button" onClick={openCreate} className="admin-btn-primary">
-          + Add organization type
-        </button>
-      </div>
+    <>
+      <PageHeader
+        title="Organization types"
+        description="The types offered when creating an organization. Each code is exactly 3 characters."
+        actions={
+          <Button onClick={openCreate}>
+            <Icon name="plus" size={16} />
+            Add type
+          </Button>
+        }
+      />
 
       <FilterBar
-        onClear={() => {
-          setSearch("");
-          setStatusFilter("all");
-        }}
-        showClear={Boolean(search.trim()) || statusFilter !== "all"}
-      >
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search organization types..."
-          className="admin-input admin-filter-search"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="admin-input admin-filter-select text-slate-700"
-          aria-label="Filter by status"
-        >
-          <option value="all">All status</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </FilterBar>
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchLabel="Search organization types"
+        searchPlaceholder="Search by name or code"
+        filters={[
+          {
+            id: "status",
+            label: "Status",
+            value: statusFilter,
+            onChange: setStatusFilter,
+            defaultValue: "all",
+            options: [
+              { value: "all", label: "All statuses" },
+              { value: "active", label: "Active" },
+              { value: "inactive", label: "Inactive" },
+            ],
+          },
+        ]}
+      />
 
-      <div className="admin-table mt-4">
-        {loading ? (
-          <TableSkeleton rows={6} cols={5} />
-        ) : pagedItems.length === 0 ? (
-          <EmptyState
-            title="No organization types yet"
-            description="Create organization types to use in the tenant creation wizard."
-            action={
-              <button type="button" onClick={openCreate} className="admin-btn-primary">
-                + Add organization type
-              </button>
-            }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="admin-data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Description</th>
-                  <th>Code</th>
-                  <th>Status</th>
-                  <th className="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedItems.map((item) => (
-                  <tr key={item.id} className="admin-table-row border-b border-slate-100 last:border-0">
-                    <td>
-                      <p className="font-medium text-slate-900">{item.name}</p>
-                    </td>
-                    <td>
-                      <span className="block max-w-[280px] truncate text-slate-500" title={item.description || undefined}>
-                        {item.description || "—"}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="font-mono text-xs text-slate-600">{item.code || "—"}</span>
-                    </td>
-                    <td>
-                      <StatusBadge status={item.status} />
-                    </td>
-                    <td>
-                      <TableActions>
-                        <TableAction variant="edit" onClick={() => openEdit(item)}>
-                          Edit
-                        </TableAction>
-                        <TableAction variant="warn" onClick={() => setDeleteTarget(item)}>
-                          Delete
-                        </TableAction>
-                      </TableActions>
-                    </td>
+      <div className="mt-4">
+        <TableWrap>
+          {loading ? (
+            <TableSkeleton rows={6} columns={5} />
+          ) : pagedItems.length === 0 ? (
+            filtersActive ? (
+              <EmptyState
+                icon="search"
+                title="No types match those filters"
+                description="Try a different search term, or clear the filters."
+                action={
+                  <Button variant="secondary" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon="tag"
+                title="No organization types yet"
+                description="Add a type so it can be picked in the create-organization wizard."
+                action={
+                  <Button onClick={openCreate}>
+                    <Icon name="plus" size={16} />
+                    Add type
+                  </Button>
+                }
+              />
+            )
+          ) : (
+            <>
+              <Table busy={loading}>
+                <thead>
+                  <tr>
+                    <Th>Name</Th>
+                    <Th>Code</Th>
+                    <Th className="text-right">Organizations</Th>
+                    <Th>Status</Th>
+                    <Th className="text-right">Actions</Th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  {pagedItems.map((item) => (
+                    <Tr key={item.id}>
+                      <Td className="font-medium text-ink">{item.name}</Td>
+                      <Td>
+                        <span className="font-mono text-xs text-ink-muted">{item.code || "—"}</span>
+                      </Td>
+                      <Td className="tabular text-right">{item.organizationCount ?? 0}</Td>
+                      <Td>
+                        <Badge variant={item.status === "active" ? "success" : "default"}>
+                          {item.status === "active" ? "Active" : "Inactive"}
+                        </Badge>
+                      </Td>
+                      <Td className="text-right">
+                        <TableActions>
+                          <TableAction variant="edit" onClick={() => openEdit(item)}>
+                            <Icon name="edit" size={13} />
+                            Edit
+                          </TableAction>
+                          <TableAction variant="danger" onClick={() => setDeleteTarget(item)}>
+                            <Icon name="trash" size={13} />
+                            Delete
+                          </TableAction>
+                        </TableActions>
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
 
-        {!loading && pagedItems.length > 0 && (
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            totalItems={totalItems}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
-          />
-        )}
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="type"
+              />
+            </>
+          )}
+        </TableWrap>
       </div>
 
-      <Drawer open={panelOpen} onClose={closePanel} title={panelTitle}>
-        <form onSubmit={saveItem} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Name</label>
-            <input
-              required
-              minLength={2}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className={inputClass}
-              placeholder="Training Institute"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Code</label>
-            <input
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-              className={inputClass}
-              placeholder="training-institute"
-            />
-            <p className="mt-1 text-xs text-slate-500">Optional slug — auto-generated from name if empty.</p>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Description</label>
-            <textarea
-              rows={3}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className={inputClass}
-              placeholder="Optional description"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Status</label>
-            <select
-              value={form.status}
-              onChange={(e) => setForm({ ...form, status: e.target.value })}
-              className={inputClass}
-            >
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={closePanel} className="admin-btn-secondary">
+      <Drawer
+        open={panelOpen}
+        onClose={closePanel}
+        title={panel === "create" ? "Add organization type" : "Edit organization type"}
+        subtitle="Codes are used as a short identifier across the platform."
+        width="max-w-lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closePanel} disabled={submitting}>
               Cancel
-            </button>
-            <button type="submit" disabled={submitting} className="admin-btn-primary">
-              {submitting ? "Saving..." : "Save"}
-            </button>
-          </div>
+            </Button>
+            <Button type="submit" form="org-type-form" loading={submitting}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <form id="org-type-form" onSubmit={saveItem} className="space-y-5" noValidate>
+          <Input
+            label="Name"
+            required
+            minLength={2}
+            value={form.name}
+            error={errors.name}
+            placeholder="Training Institute"
+            onChange={(e) => {
+              const name = e.target.value;
+              setForm((f) => ({
+                ...f,
+                name,
+                code: panel === "create" && !f.code ? suggestCode(name) : f.code,
+              }));
+            }}
+          />
+
+          <Input
+            label="Code"
+            required
+            maxLength={3}
+            value={form.code}
+            error={errors.code}
+            hint="Exactly 3 characters, A–Z and 0–9."
+            placeholder="TRI"
+            className="font-mono"
+            onChange={(e) =>
+              setForm({
+                ...form,
+                code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3),
+              })
+            }
+          />
+
+          <Select
+            label="Status"
+            value={form.status}
+            onChange={(e) => setForm({ ...form, status: e.target.value })}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "inactive", label: "Inactive" },
+            ]}
+          />
+
+          {panel === "edit" && itemId && (
+            <p className="flex items-start gap-1.5 rounded-control border border-line bg-surface-sunken p-3 text-sm text-ink-muted">
+              <Icon name="info" size={15} className="mt-0.5 shrink-0" />
+              <span>
+                <span className="tabular font-semibold text-ink">{inUseCount}</span>{" "}
+                {inUseCount === 1 ? "organization uses" : "organizations use"} this type.
+              </span>
+            </p>
+          )}
         </form>
       </Drawer>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete organization type?"
-        message={`"${deleteTarget?.name}" will be removed. This cannot be undone if no tenants use it.`}
-        confirmLabel="Delete"
         danger
+        loading={deleting}
+        title="Delete this organization type?"
+        message={
+          <>
+            <strong className="font-semibold text-ink">{deleteTarget?.name}</strong> will be removed
+            and can no longer be chosen when creating an organization. Types already assigned to an
+            organization cannot be deleted.
+          </>
+        }
+        confirmLabel="Delete type"
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
-    </div>
+    </>
   );
 }

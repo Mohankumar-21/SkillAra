@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { createUser, fetchUsers, updateUser, updateUserStatus as apiUpdateUserStatus, inviteUser, resendInvite } from "../api/admin.js";
+import { createUser, deleteUser, fetchUsers, updateUser, updateUserStatus as apiUpdateUserStatus, inviteUser, resendInvite } from "../api/admin.js";
 import { getErrorMessage } from "../api/client.js";
+import { getApiErrorKey } from "../utils/errorMessages.js";
 import UserFormDrawer, { EMPTY_USER_FORM } from "../components/users/UserFormDrawer.jsx";
 import UserDetailDrawer from "../components/users/UserDetailDrawer.jsx";
 import Drawer from "../components/ui/Drawer.jsx";
 import Breadcrumb from "../components/ui/Breadcrumb.jsx";
+import Tabs from "../components/ui/Tabs.jsx";
 import FilterBar from "../components/ui/FilterBar.jsx";
 import ImportMenu from "../components/ui/ImportMenu.jsx";
 import Pagination from "../components/ui/Pagination.jsx";
 import { TableAction, TableActions } from "../components/ui/TableActions.jsx";
-import { EmptyState, OrgStatusBadge, TableSkeleton } from "../components/ui/OrgBadges.jsx";
+import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
+import { OrgStatusBadge } from "../components/ui/OrgBadges.jsx";
+import { Button, EmptyState, PageHeader, TableSkeleton } from "../components/ui/primitives.jsx";
 import { useToast } from "../components/ui/Toast.jsx";
 import { usePagination } from "../hooks/usePagination.js";
 import { useTenantRoles } from "../hooks/useTenantRoles.js";
@@ -18,9 +22,49 @@ import { useTenantMasterData } from "../hooks/useTenantMasterData.js";
 import { enrichUser, useAuditLog, useUserProfiles } from "../hooks/useUserProfiles.js";
 import { validateUserForm } from "../utils/userValidation.js";
 import { filterManageableUsers, isOrganizationOwner, isOrgAdminRole, logOwnerAuthContext } from "../utils/tenantUsers.js";
+import CourseAccessPanel from "../components/users/CourseAccessPanel.jsx";
+
+/**
+ * Permissions that make a role a staff role. Anything holding none of them is someone who
+ * only consumes the workspace — a student. Derived from the permission map rather than the
+ * role name, so custom roles land in the right tab automatically.
+ */
+const STAFF_MARKERS = [
+  ["courses", "create"],
+  ["courses", "edit"],
+  ["courses", "approve"],
+  ["courses", "moderate"],
+  ["lessons", "create"],
+  ["mentorship", "claim"],
+  ["mentorship", "host"],
+  ["learners", "assign"],
+  ["users", "view"],
+  ["roles", "view"],
+  ["org-settings", "view"],
+  ["community", "moderate"],
+  ["forum", "moderate"],
+];
+
+function isStaffRole(role) {
+  if (!role) return false;
+  if (role.isOwnerRole) return true;
+  const permissions = role.permissions || {};
+  return STAFF_MARKERS.some(([moduleId, action]) => {
+    const actions = permissions[moduleId];
+    return Array.isArray(actions) && (actions.includes(action) || actions.includes("manage"));
+  });
+}
+
+const AUDIENCE_TABS = [
+  { value: "students", label: "Students" },
+  { value: "staff", label: "Staff" },
+  { value: "all", label: "Everyone" },
+];
 import { useAdminAuth } from "../context/AdminAuthContext.jsx";
 import { downloadUserImportSample } from "../utils/userImportSample.js";
 import { findMasterItemByName } from "../utils/masterDataHelpers.js";
+import Icon from "../components/ui/Icon.jsx";
+import { BTN_PRIMARY, BTN_SECONDARY, TABLE_SHELL } from "../components/ui/styles.js";
 
 function parseCsvRow(line) {
   const values = [];
@@ -78,7 +122,6 @@ function parseUserImportRows(text) {
       email,
       phone: record.phone || "",
       department: record.department || "",
-      designation: record.designation || "",
       roleName: record.role || "",
       password: record.password || `Import@${crypto.randomUUID().slice(0, 8)}`,
     });
@@ -93,8 +136,7 @@ export default function UserManagement() {
   const isOwner = isOrganizationOwner(currentUser, sessionClaims);
   const { allRoles, assignableRoles } = useTenantRoles();
   const { activeItems: departments } = useTenantMasterData("department");
-  const { activeItems: designations } = useTenantMasterData("designation");
-  const { profiles, saveProfile } = useUserProfiles();
+  const { profiles, saveProfile, removeProfile } = useUserProfiles();
   const { append: audit, getForUser } = useAuditLog();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -102,11 +144,13 @@ export default function UserManagement() {
   const userId = searchParams.get("id");
 
   const [users, setUsers] = useState([]);
+  const [usersForEmailCheck, setUsersForEmailCheck] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
+  const [audience, setAudience] = useState("students");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deptFilter, setDeptFilter] = useState("all");
@@ -120,10 +164,12 @@ export default function UserManagement() {
   const loadUsers = useCallback(() => {
     setLoading(true);
     setError("");
-    fetchUsers()
+    fetchUsers({ limit: 100 })
       .then((data) => {
         const list = Array.isArray(data) ? data : data?.users || [];
-        setUsers(filterManageableUsers(list.map((u) => enrichUser(u, profiles))));
+        const enriched = list.map((u) => enrichUser(u, profiles));
+        setUsersForEmailCheck(enriched);
+        setUsers(filterManageableUsers(enriched));
       })
       .catch((err) => setError(getErrorMessage(err)))
       .finally(() => setLoading(false));
@@ -132,6 +178,24 @@ export default function UserManagement() {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const emailUniquenessUsers = useMemo(() => {
+    const byEmail = new Map();
+    for (const u of usersForEmailCheck) {
+      const key = String(u.email || "").trim().toLowerCase();
+      if (key) byEmail.set(key, u);
+    }
+    if (currentUser?.email) {
+      const key = String(currentUser.email).trim().toLowerCase();
+      if (key && !byEmail.has(key)) {
+        byEmail.set(key, {
+          id: currentUser.id || currentUser._id,
+          email: currentUser.email,
+        });
+      }
+    }
+    return [...byEmail.values()];
+  }, [usersForEmailCheck, currentUser]);
 
   useEffect(() => {
     logOwnerAuthContext("UserManagement session", {
@@ -157,8 +221,13 @@ export default function UserManagement() {
           `${u.firstName} ${u.lastName}`.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
           (u.phone || "").includes(q) ||
-          (u.department || "").toLowerCase().includes(q) ||
-          (u.designation || "").toLowerCase().includes(q)
+          (u.department || "").toLowerCase().includes(q)
+      );
+    }
+    if (audience !== "all") {
+      const staffRoleIds = new Set(allRoles.filter(isStaffRole).map((r) => r.id));
+      list = list.filter((u) =>
+        audience === "staff" ? staffRoleIds.has(u.roleId) : !staffRoleIds.has(u.roleId)
       );
     }
     if (roleFilter !== "all") list = list.filter((u) => u.roleId === roleFilter);
@@ -177,7 +246,7 @@ export default function UserManagement() {
       return 0;
     });
     return list;
-  }, [users, search, roleFilter, statusFilter, deptFilter, sortBy, allRoles]);
+  }, [users, search, audience, roleFilter, statusFilter, deptFilter, sortBy, allRoles]);
 
   const {
     page,
@@ -188,7 +257,7 @@ export default function UserManagement() {
     totalItems,
     pagedItems: paged,
   } = usePagination(filtered, {
-    resetDeps: [search, roleFilter, statusFilter, deptFilter, sortBy],
+    resetDeps: [search, audience, roleFilter, statusFilter, deptFilter, sortBy],
   });
 
   const hasActiveFilters =
@@ -224,7 +293,6 @@ export default function UserManagement() {
       phone: user.phone,
       employeeId: user.employeeId,
       departmentId: user.departmentId || "",
-      designationId: user.designationId || "",
       roleId: user.roleId,
       status: user.status,
       profilePhoto: user.profilePhoto,
@@ -244,9 +312,12 @@ export default function UserManagement() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    const errors = validateUserForm(form, users);
+    const errors = validateUserForm(form, emailUniquenessUsers);
     setFormErrors(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      toast("Please fix the highlighted fields", "error");
+      return;
+    }
 
     const role = allRoles.find((r) => r.id === form.roleId);
     if (role?.status === "inactive") {
@@ -286,12 +357,11 @@ export default function UserManagement() {
       if (form.sendInvite) {
         const payload = {
           name: `${form.firstName} ${form.lastName}`.trim(),
-          email: form.email.trim(),
+          email: form.email.trim().toLowerCase(),
           roleId: form.roleId,
           phone: form.phone,
           employeeId: form.employeeId,
           departmentId: form.departmentId || null,
-          designationId: form.designationId || null,
           profilePhoto: form.profilePhoto,
         };
         const data = await inviteUser(payload);
@@ -301,13 +371,12 @@ export default function UserManagement() {
       } else {
         const payload = {
           name: `${form.firstName} ${form.lastName}`.trim(),
-          email: form.email.trim(),
+          email: form.email.trim().toLowerCase(),
           password: form.password,
           roleId: form.roleId,
           phone: form.phone,
           employeeId: form.employeeId,
           departmentId: form.departmentId || null,
-          designationId: form.designationId || null,
           profilePhoto: form.profilePhoto,
         };
         const data = await createUser(payload);
@@ -342,8 +411,15 @@ export default function UserManagement() {
       } else {
         toast(`${form.firstName} created successfully`, "success");
       }
-      closePanel();
-      loadUsers();
+
+      const createdRole = allRoles.find((r) => r.id === form.roleId);
+      await loadUsers();
+      if (createdUser?.id && !isStaffRole(createdRole)) {
+        // Open the new student straight away so their courses can be assigned in one go.
+        setSearchParams({ panel: "view", id: String(createdUser.id) });
+      } else {
+        closePanel();
+      }
     } catch (err) {
       logOwnerAuthContext("Create user API error", {
         user: currentUser,
@@ -352,6 +428,12 @@ export default function UserManagement() {
         isOwner,
         error: getErrorMessage(err),
       });
+      if (getApiErrorKey(err) === "USER_EMAIL_EXISTS") {
+        setFormErrors((prev) => ({
+          ...prev,
+          email: "Email already exists in this organization",
+        }));
+      }
       toast(getErrorMessage(err), "error");
     } finally {
       setSubmitting(false);
@@ -360,9 +442,12 @@ export default function UserManagement() {
 
   const handleEdit = async (e) => {
     e.preventDefault();
-    const errors = validateUserForm(form, users, userId);
+    const errors = validateUserForm(form, emailUniquenessUsers, userId);
     setFormErrors(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      toast("Please fix the highlighted fields", "error");
+      return;
+    }
 
     const user = users.find((u) => u.id === userId);
     if (!user) return;
@@ -392,7 +477,6 @@ export default function UserManagement() {
         phone: form.phone,
         employeeId: form.employeeId,
         departmentId: form.departmentId || null,
-        designationId: form.designationId || null,
         profilePhoto: form.profilePhoto,
       });
 
@@ -430,6 +514,22 @@ export default function UserManagement() {
     }
   };
 
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteUser(deleteTarget.id);
+      removeProfile(deleteTarget.id);
+      audit({ action: "user.deleted", userId: deleteTarget.id, email: deleteTarget.email });
+      toast("User deleted successfully", "success");
+      setDeleteTarget(null);
+      loadUsers();
+    } catch (err) {
+      toast(getErrorMessage(err), "error");
+    }
+  };
+
   const handleResendInvite = async (user) => {
     try {
       const data = await resendInvite(user.id);
@@ -461,7 +561,6 @@ export default function UserManagement() {
     downloadUserImportSample({
       roleName: assignableRoles[0]?.name || "",
       departmentName: departments[0]?.name || "",
-      designationName: designations[0]?.name || "",
     });
   };
 
@@ -498,16 +597,14 @@ export default function UserManagement() {
           }
 
           const department = findMasterItemByName(departments, row.department);
-          const designation = findMasterItemByName(designations, row.designation);
 
           const data = await createUser({
             name: `${row.firstName} ${row.lastName}`.trim() || row.email,
-            email: row.email,
+            email: String(row.email || "").trim().toLowerCase(),
             password: row.password,
             roleId: matchedRole.id,
             phone: row.phone || undefined,
             departmentId: department?.id || null,
-            designationId: designation?.id || null,
             invitationStatus: "PENDING",
           });
 
@@ -518,7 +615,6 @@ export default function UserManagement() {
               lastName: row.lastName,
               phone: row.phone,
               departmentId: department?.id || "",
-              designationId: designation?.id || "",
               roleId: matchedRole.id,
               status: "PENDING",
             });
@@ -548,109 +644,151 @@ export default function UserManagement() {
 
   return (
     <div>
-      <Breadcrumb items={[{ label: "Organization", to: "/admin" }, { label: "Users" }]} />
+      <PageHeader
+        breadcrumb={
+          <Breadcrumb items={[{ label: "Organization", to: "/admin" }, { label: "Users" }]} />
+        }
+        title="User management"
+        description="Manage organization members. The organization owner is changed from the platform admin panel."
+        actions={
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={handleImportUsers}
+            />
+            <ImportMenu
+              importing={importing}
+              onImportClick={() => importInputRef.current?.click()}
+              onDownloadSample={handleDownloadSample}
+            />
+            <Button onClick={openCreate}>
+              <Icon name="plus" size={15} />
+              Create user
+            </Button>
+          </>
+        }
+      />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">User Management</h1>
-          <p className="mt-1 text-slate-500">
-            Manage organization members. The organization owner is updated via the platform admin panel.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".csv,text/csv"
-            className="hidden"
-            onChange={handleImportUsers}
-          />
-          <ImportMenu
-            importing={importing}
-            onImportClick={() => importInputRef.current?.click()}
-            onDownloadSample={handleDownloadSample}
-          />
-          <button type="button" onClick={openCreate} className="admin-btn-primary">
-            + Create user
-          </button>
-        </div>
-      </div>
+      {/* Students and staff are managed differently enough to deserve their own
+          lists, so this is a real tablist rather than a row of buttons. */}
+      <Tabs
+        ariaLabel="Filter users by audience"
+        panelId="users-panel"
+        value={audience}
+        onChange={(next) => {
+          setAudience(next);
+          setRoleFilter("all");
+        }}
+        tabs={AUDIENCE_TABS.map((t) => {
+          const staffRoleIds = new Set(allRoles.filter(isStaffRole).map((r) => r.id));
+          return {
+            ...t,
+            count:
+              t.value === "all"
+                ? users.length
+                : users.filter((u) =>
+                    t.value === "staff" ? staffRoleIds.has(u.roleId) : !staffRoleIds.has(u.roleId)
+                  ).length,
+          };
+        })}
+      />
 
-      <FilterBar onClear={clearFilters} showClear={hasActiveFilters}>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, email, phone, department..."
-          className="admin-input admin-filter-search min-w-[220px]"
-        />
-        <select
-          value={roleFilter}
-          onChange={(e) => setRoleFilter(e.target.value)}
-          className="admin-input admin-filter-select text-slate-700"
-          aria-label="Filter by role"
-        >
-          <option value="all">All roles</option>
-          {assignableRoles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="admin-input admin-filter-select text-slate-700"
-          aria-label="Filter by status"
-        >
-          <option value="all">All status</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
-          <option value="PENDING">Pending</option>
-          <option value="BLOCKED">Blocked</option>
-        </select>
-        <select
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
-          className="admin-input admin-filter-select text-slate-700"
-          aria-label="Filter by department"
-        >
-          <option value="all">All departments</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>{d.name}</option>
-          ))}
-        </select>
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          className="admin-input admin-filter-select text-slate-700"
-          aria-label="Sort users"
-        >
-          <option value="name">Sort: Name</option>
-          <option value="created">Sort: Created</option>
-          <option value="role">Sort: Role</option>
-          <option value="status">Sort: Status</option>
-        </select>
-      </FilterBar>
+      <FilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchLabel="Search users"
+        searchPlaceholder="Search name, email, phone or department"
+        filters={[
+          {
+            id: "role",
+            label: "Role",
+            value: roleFilter,
+            onChange: setRoleFilter,
+            defaultValue: "all",
+            options: [
+              { value: "all", label: "All roles" },
+              ...assignableRoles
+                .filter((r) => audience === "all" || isStaffRole(r) === (audience === "staff"))
+                .map((r) => ({ value: r.id, label: r.name })),
+            ],
+          },
+          {
+            id: "status",
+            label: "Status",
+            value: statusFilter,
+            onChange: setStatusFilter,
+            defaultValue: "all",
+            options: [
+              { value: "all", label: "All statuses" },
+              { value: "ACTIVE", label: "Active" },
+              { value: "INACTIVE", label: "Inactive" },
+              { value: "PENDING", label: "Pending" },
+              { value: "BLOCKED", label: "Blocked" },
+            ],
+          },
+          {
+            id: "department",
+            label: "Department",
+            value: deptFilter,
+            onChange: setDeptFilter,
+            defaultValue: "all",
+            options: [
+              { value: "all", label: "All departments" },
+              ...departments.map((d) => ({ value: d.id, label: d.name })),
+            ],
+          },
+        ]}
+        sort={{
+          label: "Sort users",
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: "name", label: "Sort: name" },
+            { value: "created", label: "Sort: created" },
+            { value: "role", label: "Sort: role" },
+            { value: "status", label: "Sort: status" },
+          ],
+        }}
+      />
 
       {error && (
-        <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+        <div className="mt-4 rounded-control border border-danger-border bg-danger-subtle p-3 text-sm text-danger">{error}</div>
       )}
 
-      <div className="admin-table mt-4">
+      <div id="users-panel" role="tabpanel" className={`${TABLE_SHELL} mt-4`}>
         {loading ? (
-          <TableSkeleton rows={8} cols={5} />
+          <TableSkeleton rows={8} columns={5} />
         ) : paged.length === 0 ? (
-          <EmptyState
-            icon="👥"
-            title="No users found"
-            description="Create your first user or adjust filters."
-            action={
-              <button type="button" onClick={openCreate} className="admin-btn-primary">
-                + Create user
-              </button>
-            }
-          />
+          hasActiveFilters ? (
+            <EmptyState
+              icon="search"
+              title="No users match those filters"
+              description="Try a different search term, or clear the filters to see everyone."
+              action={
+                <Button variant="secondary" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon="users"
+              title="No users yet"
+              description="Add your first member, or import a list from a spreadsheet."
+              action={
+                <Button onClick={openCreate}>
+                  <Icon name="plus" size={15} />
+                  Create user
+                </Button>
+              }
+            />
+          )
         ) : (
           <div className="overflow-x-auto">
-            <table className="admin-data-table">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th className="col-user">User</th>
@@ -658,22 +796,21 @@ export default function UserManagement() {
                   <th>Department</th>
                   <th>Role</th>
                   <th>Status</th>
-                  <th className="col-actions">Actions</th>
+                  <th className="col-actions-wide">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {paged.map((user) => {
                   const role = allRoles.find((r) => r.id === user.roleId);
                   return (
-                    <tr key={user.id} className="admin-table-row border-b border-slate-100 last:border-0">
+                    <tr key={user.id} className="border-b border-line last:border-0">
                       <td className="col-user">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-medium text-indigo-600">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-muted text-xs font-medium text-brand">
                             {(user.firstName?.[0] || "?").toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate font-medium text-slate-900">{user.firstName} {user.lastName}</p>
-                            {user.designation && <p className="truncate text-xs text-slate-500">{user.designation}</p>}
+                            <p className="truncate font-medium text-ink">{user.firstName} {user.lastName}</p>
                           </div>
                         </div>
                       </td>
@@ -682,23 +819,24 @@ export default function UserManagement() {
                       </td>
                       <td>{user.department || "—"}</td>
                       <td>
-                        <span className="inline-flex rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-600">
+                        <span className="inline-flex rounded-full bg-brand-muted px-2.5 py-0.5 text-xs font-medium text-brand">
                           {role?.name || "—"}
                         </span>
                       </td>
                       <td><OrgStatusBadge status={user.status} /></td>
-                      <td className="col-actions">
+                      <td className="col-actions-wide">
                         <TableActions>
-                          <TableAction variant="view" onClick={() => openView(user)}>View</TableAction>
-                          <TableAction variant="edit" onClick={() => openEdit(user)}>Edit</TableAction>
+                          <TableAction variant="view" onClick={() => openView(user)} title="View"><Icon name="view" size={14} /></TableAction>
+                          <TableAction variant="edit" onClick={() => openEdit(user)} title="Edit"><Icon name="edit" size={14} /></TableAction>
                           {user.status === "ACTIVE" ? (
-                            <TableAction variant="warn" onClick={() => updateUserStatus(user, "INACTIVE")}>Deactivate</TableAction>
+                            <TableAction variant="warn" onClick={() => updateUserStatus(user, "DISABLED")} title="Deactivate"><Icon name="toggleOff" size={14} /></TableAction>
                           ) : (
-                            <TableAction variant="success" onClick={() => updateUserStatus(user, "ACTIVE")}>Activate</TableAction>
+                            <TableAction variant="success" onClick={() => updateUserStatus(user, "ACTIVE")} title="Activate"><Icon name="toggleOn" size={14} /></TableAction>
                           )}
                           {user.status === "PENDING" && (
-                            <TableAction variant="muted" onClick={() => handleResendInvite(user)}>Resend invite</TableAction>
+                            <TableAction variant="muted" onClick={() => handleResendInvite(user)} title="Resend invite"><Icon name="mail" size={14} /></TableAction>
                           )}
+                          <TableAction variant="danger" onClick={() => setDeleteTarget(user)} title="Delete"><Icon name="trash" size={14} /></TableAction>
                         </TableActions>
                       </td>
                     </tr>
@@ -725,8 +863,29 @@ export default function UserManagement() {
         title="Create user"
         subtitle="Add a new member to your organization"
         width="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={closePanel} className={`${BTN_SECONDARY}`} disabled={submitting}>
+              Cancel
+            </button>
+            <button type="submit" form="create-user-form" disabled={submitting} className={`${BTN_PRIMARY}`}>
+              {submitting ? "Saving..." : "Create user"}
+            </button>
+          </>
+        }
       >
-        <UserFormDrawer mode="create" form={form} setForm={setForm} errors={formErrors} roles={assignableRoles} departments={departments} designations={designations} onSubmit={handleCreate} loading={submitting} />
+        <UserFormDrawer
+          mode="create"
+          formId="create-user-form"
+          hideActions
+          form={form}
+          setForm={setForm}
+          errors={formErrors}
+          roles={assignableRoles}
+          departments={departments}
+          onSubmit={handleCreate}
+          loading={submitting}
+        />
       </Drawer>
 
       <Drawer
@@ -735,8 +894,30 @@ export default function UserManagement() {
         title="Edit user"
         subtitle={activeUser?.email}
         width="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={closePanel} className={`${BTN_SECONDARY}`} disabled={submitting}>
+              Cancel
+            </button>
+            <button type="submit" form="edit-user-form" disabled={submitting} className={`${BTN_PRIMARY}`}>
+              {submitting ? "Saving..." : "Save changes"}
+            </button>
+          </>
+        }
       >
-        <UserFormDrawer mode="edit" form={form} setForm={setForm} errors={formErrors} roles={assignableRoles} departments={departments} designations={designations} onSubmit={handleEdit} loading={submitting} />
+        <UserFormDrawer
+          mode="edit"
+          formId="edit-user-form"
+          hideActions
+          form={form}
+          setForm={setForm}
+          errors={formErrors}
+          roles={assignableRoles}
+          departments={departments}
+          onSubmit={handleEdit}
+          loading={submitting}
+        />
+        {activeUser && !isStaffRole(activeRole) && <CourseAccessPanel user={activeUser} />}
       </Drawer>
 
       <Drawer
@@ -745,8 +926,21 @@ export default function UserManagement() {
         title="User details"
         subtitle={activeUser?.email}
       >
-        <UserDetailDrawer user={activeUser} role={activeRole} auditLogs={getForUser(userId)} />
+        <>
+          <UserDetailDrawer user={activeUser} role={activeRole} auditLogs={getForUser(userId)} />
+          {activeUser && !isStaffRole(activeRole) && <CourseAccessPanel user={activeUser} />}
+        </>
       </Drawer>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete user"
+        message={`Are you sure you want to delete ${deleteTarget?.firstName} ${deleteTarget?.lastName}? This will disable their access.`}
+        confirmLabel="Delete"
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

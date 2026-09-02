@@ -1,4 +1,3 @@
-import mongoose from "mongoose";
 import Tenant from "../models/Tenant.js";
 import SuperAdmin, { LEGACY_PLATFORM_CONFIG_EMAIL } from "../models/SuperAdmin.js";
 import User from "../models/User.js";
@@ -11,12 +10,10 @@ import {
   getPlatformRoleById,
   getTenantRoleById,
   normalizeRoleForApiResponse,
-  seedPlatformRoles,
-  seedTenantRoles,
+  deriveLegacyApiRole,
+  legacyDbRoleFor,
 } from "../services/roleService.js";
 import { writeAuditLog } from "../services/auditLog.js";
-
-const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
 function slugify(value) {
   return String(value || "")
@@ -43,7 +40,6 @@ function sanitizePermissions(permissions, modules) {
 export async function listTenantRoles(req, res, next) {
   try {
     const tenantId = req.tenantId;
-    await seedTenantRoles(tenantId);
     const tenant = await Tenant.findById(tenantId);
     const roles = tenant?.roles?.filter((r) => r.status !== "deleted") || [];
     const payload = await attachRoleCounts(tenantId, roles);
@@ -86,6 +82,9 @@ export async function createTenantRole(req, res, next) {
     const status = req.body.status === "inactive" ? "inactive" : "active";
     const modules = getPermissionModules("tenant");
     const permissions = sanitizePermissions(req.body.permissions, modules);
+    // Derived from the permission map, never from request input — see deriveLegacyApiRole.
+    const legacyApiRole = deriveLegacyApiRole(permissions);
+    const legacyRole = legacyDbRoleFor(legacyApiRole);
 
     if (!name || name.length < 2) return sendError(res, "ROLE_NAME_INVALID", 400);
 
@@ -107,6 +106,8 @@ export async function createTenantRole(req, res, next) {
       roleType: "custom",
       protected: false,
       isOwnerRole: false,
+      legacyRole,
+      legacyApiRole,
       status,
     });
     await tenant.save();
@@ -154,6 +155,11 @@ export async function updateTenantRole(req, res, next) {
     }
     if (req.body.permissions !== undefined) {
       role.permissions = sanitizePermissions(req.body.permissions, modules);
+      // Protected system roles keep their seeded hint; custom roles re-derive theirs.
+      if (!role.protected) {
+        role.legacyApiRole = deriveLegacyApiRole(role.permissions);
+        role.legacyRole = legacyDbRoleFor(role.legacyApiRole);
+      }
     }
 
     await tenant.save();
@@ -189,7 +195,6 @@ export async function deleteTenantRole(req, res, next) {
 
 export async function listPlatformRoles(req, res, next) {
   try {
-    await seedPlatformRoles();
     const admin = await getPlatformRoleCatalogAdmin();
     if (!admin) return sendError(res, "GENERAL_NOT_FOUND", 404);
     const roles = admin.roles.filter((r) => r.status !== "deleted");
@@ -316,19 +321,6 @@ export async function deletePlatformRole(req, res, next) {
     await admin.save();
 
     return res.status(200).send(prepareResponseMsg({ ok: true }, true, "Platform role deleted", 200));
-  } catch (err) {
-    return next(err);
-  }
-}
-
-export async function seedTenantRolesForTenant(req, res, next) {
-  try {
-    const tenantId = req.params.tenantId;
-    if (!OBJECT_ID_RE.test(String(tenantId))) return sendError(res, "TENANT_INVALID_ID", 400);
-    const roles = await seedTenantRoles(new mongoose.Types.ObjectId(tenantId));
-    return res.status(200).send(
-      prepareResponseMsg({ roles: roles.map(normalizeRoleForApiResponse) }, true, "Tenant roles seeded", 200)
-    );
   } catch (err) {
     return next(err);
   }

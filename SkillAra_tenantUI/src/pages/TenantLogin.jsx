@@ -1,82 +1,108 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useAdminAuth } from "../admin/context/AdminAuthContext.jsx";
 import { getErrorMessage } from "../api/client.js";
 import { setInitialPassword, workspaceLogin } from "../api/workspaceAuth.js";
-import AdminLoginBackground from "../admin/components/login/AdminLoginBackground.jsx";
-import AdminLoginShowcase from "../admin/components/login/AdminLoginShowcase.jsx";
 import { getTenantLogoUrl } from "../admin/utils/tenantLogo.js";
 import { useDocumentTitle } from "../admin/hooks/useDocumentTitle.js";
 import { buildRootUrl } from "../utils/tenant.js";
 import { loadRememberedLogin, saveRememberedLogin } from "../lib/rememberLogin.js";
+import { readableTextOn } from "../utils/contrastColor.js";
+import { DEFAULT_TENANT_BRAND } from "../admin/constants/branding.js";
+import Icon from "../admin/components/ui/Icon.jsx";
+import { SkillAraMark } from "../admin/components/SkillAraBrand.jsx";
+import { Button, Field } from "../admin/components/ui/primitives.jsx";
 
-function TenantAvatar({ logoUrl, name, primaryColor }) {
-  if (logoUrl) {
-    return (
-      <img src={logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" />
-    );
-  }
+const CONTROL =
+  "w-full rounded-control border border-line-strong bg-surface px-3 py-2.5 text-base text-ink " +
+  "transition-[border-color,box-shadow] duration-200 ease-standard " +
+  "focus:border-brand focus:outline-none focus:ring-[3px] focus:ring-brand-muted";
+
+const CAPABILITIES = [
+  { icon: "courses", title: "Courses", desc: "Everything your organization teaches" },
+  { icon: "users", title: "People", desc: "Learners, instructors and mentors" },
+  { icon: "analytics", title: "Progress", desc: "Enrolment and completion at a glance" },
+];
+
+/**
+ * Password field with a show/hide toggle. Paste is never blocked and
+ * `autoComplete` is always set, so password managers work normally
+ * (`accessible-authentication`, `password-toggle`).
+ */
+function PasswordField({ id, label, value, onChange, autoComplete, hint, required = true }) {
+  const [show, setShow] = useState(false);
   return (
-    <span
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[20px] font-semibold text-white"
-      style={{ backgroundColor: primaryColor || "#4F46E5" }}
-    >
-      {name?.[0]?.toUpperCase() || "O"}
-    </span>
+    <Field label={label} htmlFor={id} hint={hint} required={required}>
+      <div className="relative">
+        <input
+          id={id}
+          type={show ? "text" : "password"}
+          required={required}
+          value={value}
+          onChange={onChange}
+          autoComplete={autoComplete}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          className={`${CONTROL} pr-20`}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-pressed={show}
+          className="absolute right-2 top-1/2 inline-flex min-h-8 -translate-y-1/2 items-center rounded-control px-2 text-xs font-semibold text-ink-muted transition-colors duration-150 ease-standard hover:bg-surface-sunken hover:text-ink"
+        >
+          {show ? "Hide" : "Show"}
+          <span className="sr-only"> password</span>
+        </button>
+      </div>
+    </Field>
   );
 }
 
-function InputField({ label, type, value, onChange, placeholder, autoComplete }) {
-  const [show, setShow] = useState(false);
-  const isPassword = type === "password";
+function Notice({ variant = "error", children }) {
+  const style = {
+    error: "border-danger-border bg-danger-subtle text-danger",
+    success: "border-success-border bg-success-subtle text-success",
+    warning: "border-warning-border bg-warning-subtle text-warning",
+  }[variant];
+  const icon = { error: "danger", success: "success", warning: "warning" }[variant];
 
   return (
-    <div>
-      {label ? (
-        <label className="mb-1.5 block text-[17px] font-medium text-slate-700">{label}</label>
-      ) : null}
-      <div className="relative">
-        <input
-          type={isPassword && show ? "text" : type}
-          required
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-[18px] text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-        />
-        {isPassword && (
-          <button
-            type="button"
-            onClick={() => setShow(!show)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-[16px] text-slate-500 hover:text-slate-700"
-          >
-            {show ? "Hide" : "Show"}
-          </button>
-        )}
-      </div>
+    <div
+      role={variant === "error" ? "alert" : "status"}
+      className={`flex items-start gap-2.5 rounded-surface border px-3.5 py-2.5 text-[0.8125rem] ${style}`}
+    >
+      <Icon name={icon} size={15} className="mt-0.5 shrink-0" />
+      <p className="min-w-0 flex-1">{children}</p>
     </div>
   );
 }
 
 export default function TenantLogin() {
-  const { establishSession: establishUserSession, tenantInfo, tenantHost, tenantSubdomain } = useAuth();
+  const { establishSession: establishUserSession, tenantInfo, tenantHost, tenantSubdomain } =
+    useAuth();
   const { establishSession: establishAdminSession } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const successMsg = location.state?.message;
 
-  const tenantName = tenantInfo?.tenant_name || tenantSubdomain || "Your Workspace";
+  const emailId = useId();
+  const passwordId = useId();
+  const newPasswordId = useId();
+  const confirmId = useId();
+
+  const tenantName = tenantInfo?.tenant_name || tenantSubdomain || "Your workspace";
   const tenantLogoUrl = getTenantLogoUrl(tenantInfo?.logo);
-  const tenantPrimaryColor = tenantInfo?.branding?.primary_color || "#4F46E5";
-  const tenantWelcomeMessage =
-    tenantInfo?.branding?.welcome_message ||
-    `Welcome to ${tenantName}! Sign in to continue.`;
+  const brand = tenantInfo?.branding?.primary_color || DEFAULT_TENANT_BRAND;
+  // Every tenant picks its own brand colour, so the text on top is chosen at
+  // runtime rather than assumed to be white.
+  const onBrand = readableTextOn(brand);
 
   const [email, setEmail] = useState(() => loadRememberedLogin(tenantSubdomain).email);
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(() => loadRememberedLogin(tenantSubdomain).rememberMe);
+  const [rememberMe, setRememberMe] = useState(
+    () => loadRememberedLogin(tenantSubdomain).rememberMe
+  );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
@@ -108,7 +134,7 @@ export default function TenantLogin() {
         navigate("/admin");
       } else {
         establishUserSession(data);
-        navigate("/courses");
+        navigate("/dashboard");
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -121,11 +147,11 @@ export default function TenantLogin() {
     e.preventDefault();
     setError("");
     if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError("Your new password must be at least 8 characters.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError("Those passwords do not match.");
       return;
     }
     setLoading(true);
@@ -150,159 +176,221 @@ export default function TenantLogin() {
     }
   };
 
+  const mark = tenantLogoUrl ? (
+    <img src={tenantLogoUrl} alt="" className="h-10 w-10 rounded-control object-cover" />
+  ) : (
+    <span
+      className="flex h-10 w-10 items-center justify-center rounded-control text-base font-bold"
+      style={{ backgroundColor: "rgba(255,255,255,0.16)", color: onBrand }}
+      aria-hidden="true"
+    >
+      {tenantName?.[0]?.toUpperCase()}
+    </span>
+  );
+
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden">
-      <AdminLoginBackground variant="tenant" />
+    <div className="slim-scroll font-sans flex min-h-dvh items-stretch bg-surface text-ink">
+      {/* Brand panel — decorative, hidden below lg. Pinned to the viewport so it
+          can never grow the page and produce a second scrollbar. */}
+      <aside
+        className="relative hidden flex-col justify-between overflow-hidden px-10 py-10 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[46%] xl:w-[48%]"
+        style={{ backgroundColor: brand, color: onBrand }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              "radial-gradient(110% 80% at 105% -10%, rgba(255,255,255,0.16) 0%, transparent 60%)," +
+              "radial-gradient(70% 55% at -10% 110%, rgba(0,0,0,0.18) 0%, transparent 60%)",
+          }}
+        />
 
-      <header className="relative z-10 flex shrink-0 items-center gap-2.5 px-6 py-5 lg:px-10">
-        {tenantLogoUrl ? (
-          <>
-            <img src={tenantLogoUrl} alt="" className="h-9 w-9 rounded-lg object-cover ring-1 ring-slate-200" />
-            <span className="text-[20px] font-semibold text-slate-900">{tenantName}</span>
-          </>
-        ) : (
-          <>
-            <span
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-sm font-bold text-white"
-              style={{ backgroundColor: tenantPrimaryColor }}
-            >
-              {tenantName?.[0]?.toUpperCase()}
-            </span>
-            <span className="text-[20px] font-semibold text-slate-900">{tenantName}</span>
-          </>
-        )}
-      </header>
-
-      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-5xl flex-1 items-center gap-10 px-6 pb-6 lg:gap-16 lg:px-10">
-        <div className="hidden min-w-0 flex-1 lg:block">
-          <AdminLoginShowcase
-            superAdmin={false}
-            tenantName={tenantName}
-            tenantHost={tenantHost}
-            tenantLogoUrl={tenantLogoUrl}
-            welcomeMessage={tenantWelcomeMessage}
-            primaryColor={tenantPrimaryColor}
-          />
+        <div className="relative flex shrink-0 items-center gap-3">
+          {mark}
+          <span className="truncate text-lg font-bold tracking-tight">{tenantName}</span>
         </div>
 
-        <div className="mx-auto w-full max-w-[460px] shrink-0 lg:mx-0">
-          <div className="admin-login-card rounded-2xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-200/50">
-            <div className="mb-6 flex items-center gap-3">
-              <TenantAvatar logoUrl={tenantLogoUrl} name={tenantName} primaryColor={tenantPrimaryColor} />
-              <div>
-                <h1 className="text-[20px] font-semibold text-slate-900">
-                  {mustChangePassword ? "Set a new password" : "Sign in"}
-                </h1>
-                <p className="text-[17px] text-slate-500">
-                  {mustChangePassword ? "Finish setting up your account" : "Admins and learners"}
-                </p>
-              </div>
-            </div>
-
-            {tenantHost && !mustChangePassword && (
-              <div className="mb-5 rounded-lg bg-emerald-50 px-3 py-2 text-[16px] text-emerald-800">
-                Workspace: <span className="font-mono font-medium">{tenantHost}</span>
-              </div>
-            )}
-
-            <form onSubmit={mustChangePassword ? handleSetPassword : handleSubmit} className="space-y-4">
-              {successMsg && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[17px] text-emerald-800">
-                  {successMsg}
-                </div>
-              )}
-              {mustChangePassword && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[16px] text-amber-900">
-                  Choose a new password to finish signing in. Your temporary password from the welcome
-                  email was used to authenticate this step.
-                </div>
-              )}
-              {error && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[17px] text-red-700">
-                  {error}
-                </div>
-              )}
-
-              {!mustChangePassword ? (
-                <>
-                  <InputField
-                    label="Email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
-                    autoComplete="email"
-                  />
-                  <InputField
-                    label="Password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                  />
-                  <label className="flex cursor-pointer items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/30"
-                    />
-                    <span className="text-[16px] text-slate-600">Remember me</span>
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    style={{ backgroundColor: tenantPrimaryColor }}
-                    className="w-full rounded-lg py-2.5 text-[18px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                  >
-                    {loading ? "Signing in..." : "Log in"}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <InputField
-                    label="New password"
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 8 characters"
-                    autoComplete="new-password"
-                  />
-                  <InputField
-                    label="Confirm new password"
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    style={{ backgroundColor: tenantPrimaryColor }}
-                    className="w-full rounded-lg py-2.5 text-[18px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                  >
-                    {loading ? "Saving..." : "Set password & continue"}
-                  </button>
-                </>
-              )}
-            </form>
-
-            <p className="mt-5 text-center text-[15px] text-slate-400">
-              Accounts are created when an organization is set up.
-            </p>
-
-            <p className="mt-3 text-center text-[15px]">
-              <a
-                href={buildRootUrl("/login")}
-                className="font-medium text-slate-500 transition hover:text-slate-700"
-              >
-                ← Not your workspace? Switch workspace
-              </a>
+        <div className="relative flex flex-1 flex-col justify-center py-10">
+          <div className="max-w-lg">
+            <h2 className="text-[2.25rem] font-bold leading-[1.12] tracking-tight xl:text-[2.5rem]">
+              Welcome back to
+              <br />
+              {tenantName}.
+            </h2>
+            <p className="mt-4 max-w-md text-base leading-relaxed opacity-80">
+              {tenantInfo?.branding?.welcome_message ||
+                "Sign in to reach your courses, your people and your progress."}
             </p>
           </div>
+
+          <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+            {CAPABILITIES.map((c) => (
+              <li
+                key={c.title}
+                className="rounded-surface p-3.5"
+                style={{
+                  border: "1px solid rgba(255,255,255,0.18)",
+                  backgroundColor: "rgba(255,255,255,0.09)",
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon name={c.icon} size={16} className="opacity-80" />
+                  <p className="text-[0.875rem] font-semibold">{c.title}</p>
+                </div>
+                <p className="mt-1 text-[0.8125rem] leading-5 opacity-75">{c.desc}</p>
+              </li>
+            ))}
+          </ul>
         </div>
-      </main>
+
+        <div className="relative flex shrink-0 items-center gap-1.5 text-xs font-medium tracking-wide opacity-70">
+          <span>Powered by</span>
+          <SkillAraMark className="h-3.5 w-3.5" />
+          <span className="font-semibold">SkillAra</span>
+        </div>
+      </aside>
+
+      <div className="flex w-full flex-col justify-center px-6 py-10 sm:px-8 lg:flex-1">
+        <div className="mx-auto w-full max-w-sm">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-control text-sm font-bold"
+              style={{ backgroundColor: brand, color: onBrand }}
+              aria-hidden="true"
+            >
+              {tenantLogoUrl ? (
+                <img src={tenantLogoUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                tenantName?.[0]?.toUpperCase()
+              )}
+            </span>
+            <span className="min-w-0 truncate text-base font-semibold text-ink">{tenantName}</span>
+          </div>
+
+          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-ink lg:mt-0">
+            {mustChangePassword ? "Set a new password" : "Sign in"}
+          </h1>
+          <p className="mt-1.5 text-[0.875rem] text-ink-muted">
+            {mustChangePassword
+              ? "One last step to finish setting up your account."
+              : `Continue to ${tenantName}.`}
+          </p>
+
+          {tenantHost && !mustChangePassword && (
+            <p className="mt-5 rounded-control border border-line bg-surface-sunken px-3 py-2 text-[0.8125rem] text-ink-muted">
+              Workspace <span className="break-token font-mono text-ink">{tenantHost}</span>
+            </p>
+          )}
+
+          <form
+            onSubmit={mustChangePassword ? handleSetPassword : handleSubmit}
+            className="mt-6 space-y-4"
+            noValidate
+          >
+            {successMsg && <Notice variant="success">{successMsg}</Notice>}
+            {mustChangePassword && (
+              <Notice variant="warning">
+                Your temporary password got you this far. Choose a new one to finish signing in.
+              </Notice>
+            )}
+            {error && <Notice>{error}</Notice>}
+
+            {!mustChangePassword ? (
+              <>
+                <Field label="Email" htmlFor={emailId} required>
+                  <input
+                    id={emailId}
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    className={CONTROL}
+                  />
+                </Field>
+
+                <PasswordField
+                  id={passwordId}
+                  label="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
+
+                <label className="flex w-fit cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-4 w-4 rounded-chip border-line-strong accent-[var(--color-brand)]"
+                  />
+                  <span className="text-[0.8125rem] text-ink-muted">Remember me</span>
+                </label>
+
+                {/* The CTA carries the tenant's brand colour, with its text
+                    colour chosen for contrast rather than assumed white. */}
+                <Button
+                  type="submit"
+                  size="lg"
+                  variant="tenant"
+                  loading={loading}
+                  className="w-full"
+                  style={{ backgroundColor: brand, color: onBrand }}
+                >
+                  {loading ? "Signing in…" : "Sign in"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <PasswordField
+                  id={newPasswordId}
+                  label="New password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                  hint="At least 8 characters."
+                />
+                <PasswordField
+                  id={confirmId}
+                  label="Confirm new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <Button
+                  type="submit"
+                  size="lg"
+                  variant="tenant"
+                  loading={loading}
+                  className="w-full"
+                  style={{ backgroundColor: brand, color: onBrand }}
+                >
+                  {loading ? "Saving…" : "Set password and continue"}
+                </Button>
+              </>
+            )}
+          </form>
+
+          <p className="mt-7 text-center text-xs text-ink-subtle">
+            Accounts are created by your organization admin.
+          </p>
+
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.6875rem] text-ink-subtle lg:hidden">
+            Powered by
+            <SkillAraMark className="h-3.5 w-3.5" />
+            <span className="font-semibold text-ink-muted">SkillAra</span>
+          </p>
+          <p className="mt-2 text-center text-xs">
+            <a
+              href={buildRootUrl("/login")}
+              className="rounded-control font-medium text-ink-subtle transition-colors duration-150 ease-standard hover:text-ink hover:underline underline-offset-2"
+            >
+              Not your workspace? Switch workspace
+            </a>
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

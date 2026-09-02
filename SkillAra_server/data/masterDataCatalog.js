@@ -9,47 +9,46 @@ export const MASTER_DATA_CATEGORIES = [
     userField: "departmentId",
     description: "Organizational units used when assigning users.",
   },
-  {
-    key: "designation",
-    label: "Designation",
-    labelPlural: "Designations",
-    tenantField: "designations",
-    userField: "designationId",
-    description: "Job titles and roles within the organization.",
-  },
 ];
 
 export const MASTER_DATA_CATEGORY_KEYS = MASTER_DATA_CATEGORIES.map((c) => c.key);
 
-/** Default departments seeded for each new tenant. */
+/** Default departments seeded for each new tenant (code is exactly 3 chars). */
 export const DEFAULT_DEPARTMENT_SEEDS = [
-  "Academics",
-  "Operations",
-  "Finance",
-  "Human Resources",
-  "Support",
-  "Technology",
-  "Marketing",
-  "General",
+  {
+    name: "Academics",
+    code: "ACA",
+    description: "Teaching, curriculum, and academic program operations.",
+  },
+  {
+    name: "Support",
+    code: "SUP",
+    description: "Learner support, helpdesk, and service operations.",
+  },
+  {
+    name: "Technology",
+    code: "TEC",
+    description: "Platform, product, and technical infrastructure.",
+  },
 ];
 
-/** Default designations seeded for each new tenant. */
-export const DEFAULT_DESIGNATION_SEEDS = [
-  "Instructor",
-  "Senior Instructor",
-  "Teaching Assistant",
-  "Course Coordinator",
-  "Program Manager",
-  "Academic Head",
-  "Administrator",
-  "Trainer",
-];
+
 
 /** Default lookup values per master data category — extend when adding categories. */
 export const DEFAULT_MASTER_DATA_SEEDS = {
   department: DEFAULT_DEPARTMENT_SEEDS,
-  designation: DEFAULT_DESIGNATION_SEEDS,
 };
+
+export function normalizeMasterSeed(seed) {
+  if (typeof seed === "string") {
+    return { name: seed, code: "", description: "" };
+  }
+  return {
+    name: String(seed?.name || "").trim(),
+    code: String(seed?.code || "").trim().toUpperCase(),
+    description: String(seed?.description || "").trim(),
+  };
+}
 
 export function getDefaultSeedsForCategory(category) {
   return DEFAULT_MASTER_DATA_SEEDS[String(category || "").trim()] || [];

@@ -143,9 +143,49 @@ export async function listUsers(req, res, next) {
   }
 }
 
+/**
+ * GET /api/users/students — minimal student directory for instructors building a
+ * course roster picker. Deliberately narrower than listUsers: student-role users
+ * only, and only the fields needed to pick someone (id/name/email) — instructors
+ * cannot browse the full tenant user list (staff/other instructors), only students.
+ */
+export async function listStudents(req, res, next) {
+  try {
+    const tenantId = req.tenantId;
+    const { search } = req.query;
+
+    const tenant = await Tenant.findById(tenantId).select("roles");
+    const studentRoleIds = (tenant?.roles || [])
+      .filter((r) => String(r.legacyApiRole || "").toUpperCase() === "STUDENT")
+      .map((r) => r._id);
+
+    if (studentRoleIds.length === 0) {
+      return res.status(200).send(prepareResponseMsg([], true, "Students fetched successfully", 200));
+    }
+
+    const filter = { tenantId, roleId: { $in: studentRoleIds }, status: { $ne: "disabled" } };
+    if (search) {
+      filter.$or = [
+        { name: { $regex: search, $options: "i" } },
+        { email: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    const users = await User.find(filter).select("_id name email").sort({ name: 1 }).limit(500);
+    const data = users.map((u) => ({ id: u._id, name: u.name, email: u.email }));
+
+    return res.status(200).send(prepareResponseMsg(data, true, "Students fetched successfully", 200));
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function createUser(req, res, next) {
   try {
-    const { name, email, password, roleId, invitationStatus, phone, employeeId, departmentId, designationId, profilePhoto } = req.body;
+    const { name, password, roleId, invitationStatus, phone, employeeId, departmentId, profilePhoto } = req.body;
+    const email = String(req.body?.email || "")
+      .trim()
+      .toLowerCase();
     const tenantId = req.tenantId;
 
     const resolved = await resolveCreatableRole({ tenantId, roleId, actor: req.user });
@@ -175,7 +215,6 @@ export async function createUser(req, res, next) {
       phone,
       employeeId,
       departmentId,
-      designationId,
       profilePhoto,
     }, tenantId);
     if (profileError) {
@@ -229,7 +268,7 @@ export async function updateUser(req, res, next) {
       return sendError(res, "USER_NOT_FOUND", 404);
     }
 
-    const isAdmin = isTenantAdminUser(req.user);
+    const isAdmin = isTenantAdminUser(req.user) || req.user?.role === "SUPER_ADMIN";
     const isSelf = String(target._id) === String(req.user._id || req.user.id);
 
     if (!isAdmin && !isSelf) {
@@ -354,7 +393,10 @@ export async function updateMyProfile(req, res, next) {
 
     const updated = await User.findByIdAndUpdate(req.user._id || req.user.id, { $set: updates }, { new: true });
 
-    const [publicUser] = await toPublicUsers([updated], req.tenantId);
+    // Self-service profile response feeds the session, so include permissions like /me does.
+    const [publicUser] = await toPublicUsers([updated], req.tenantId, {
+      includePermissions: true,
+    });
 
     return res
       .status(200)
@@ -379,7 +421,7 @@ export async function deleteUser(req, res, next) {
       return sendError(res, "USER_SELF_DELETE", 400);
     }
 
-    await User.updateOne({ _id: target._id }, { $set: { status: "disabled" } });
+    await User.deleteOne({ _id: target._id });
     await syncTenantUserCount(req.tenantId);
 
     await writeAuditLog({
@@ -394,7 +436,7 @@ export async function deleteUser(req, res, next) {
 
     return res
       .status(200)
-      .send(prepareResponseMsg({ ok: true }, true, "User disabled successfully", 200));
+      .send(prepareResponseMsg({ ok: true }, true, "User deleted successfully", 200));
   } catch (err) {
     return next(err);
   }

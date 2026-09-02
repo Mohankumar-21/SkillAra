@@ -1,180 +1,226 @@
-import { NavLink, Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink } from "react-router-dom";
 import { useAdminAuth } from "../context/AdminAuthContext.jsx";
 import { useTenantBranding } from "../hooks/useTenantBranding.js";
-import { getRoleLabel } from "../utils/roles.js";
-import { PoweredBySkillAra } from "./SkillAraBrand.jsx";
+import { getAdminNav } from "../../utils/permissions.js";
+import Icon from "./ui/Icon.jsx";
+import SidebarFooter from "./SidebarFooter.jsx";
 
-const TENANT_NAV = [
-  {
-    section: "Overview",
-    items: [{ to: "/admin", label: "Dashboard", icon: "dashboard", end: true }],
-  },
-  {
-    section: "People",
-    items: [
-      { to: "/admin/users", label: "Users", icon: "users" },
-      { to: "/admin/roles", label: "Roles & permissions", icon: "roles" },
-    ],
-  },
-  {
-    section: "Organization",
-    items: [
-      { to: "/admin/master-data", label: "Master data", icon: "master-data" },
-    ],
-  },
-];
+const STORAGE_KEY = "skillara-tenant-admin-sidebar-collapsed";
 
-function NavIcon({ name }) {
-  const className = "h-4 w-4 shrink-0 transition-colors";
-  switch (name) {
-    case "dashboard":
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <rect x="3" y="3" width="7" height="9" rx="1" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="14" y="3" width="7" height="5" rx="1" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="14" y="12" width="7" height="9" rx="1" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="3" y="16" width="7" height="5" rx="1" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case "users":
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="9" cy="7" r="4" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M22 21v-2a4 4 0 0 0-3-3.87" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case "roles":
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case "master-data":
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case "profile":
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="12" cy="7" r="4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    default:
-      return null;
-  }
-}
+/** Nav config icon keys -> the shared icon set. */
+const ICON = {
+  dashboard: "dashboard",
+  courses: "courses",
+  enrollments: "inbox",
+  review: "clipboardCheck",
+  monitoring: "activity",
+  mentors: "mentor",
+  users: "users",
+  roles: "roles",
+  "master-data": "database",
+};
 
-function navClass({ isActive }) {
-  return isActive ? "admin-nav-link admin-nav-link-active" : "admin-nav-link admin-nav-link-idle";
-}
+/** Organization mark: the tenant's own logo when it has one, else its initial. */
+function BrandMark({ tenantName, logoUrl, primaryColor, compact }) {
+  const initial = (tenantName || "O").trim().charAt(0).toUpperCase();
 
-function BrandMark({ tenantName, logoUrl, primaryColor, roleLabel }) {
-  if (logoUrl) {
-    return (
-      <>
-        <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" />
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-slate-900">{tenantName}</p>
-          <p className="truncate text-xs text-slate-500">{roleLabel}</p>
-        </div>
-      </>
-    );
-  }
+  const badge = logoUrl ? (
+    <img
+      src={logoUrl}
+      alt=""
+      className="h-9 w-9 shrink-0 rounded-control border border-line object-cover"
+    />
+  ) : (
+    <span
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-sm font-semibold text-white"
+      style={{ backgroundColor: primaryColor || "var(--color-brand)" }}
+      aria-hidden="true"
+    >
+      {initial}
+    </span>
+  );
+
+  if (compact) return badge;
 
   return (
     <>
-      <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white"
-        style={{ backgroundColor: primaryColor }}
-      >
-        {tenantName?.[0]?.toUpperCase() || "O"}
-      </span>
+      {badge}
       <div className="min-w-0">
-        <p className="truncate font-semibold text-slate-900">{tenantName}</p>
-        <p className="truncate text-xs text-slate-500">{roleLabel}</p>
+        <p className="truncate text-sm font-semibold text-ink">{tenantName || "Your organization"}</p>
+        <p className="truncate text-xs text-ink-subtle">Admin</p>
       </div>
     </>
   );
 }
 
-export default function Sidebar() {
-  const { user, logout } = useAdminAuth();
+function NavItem({ item, compact, onNavigate }) {
+  return (
+    <NavLink
+      to={item.to}
+      end={item.end}
+      onClick={onNavigate}
+      title={compact ? item.label : undefined}
+      className={({ isActive }) =>
+        [
+          "group relative flex min-h-9 items-center rounded-control border text-[0.8125rem]",
+          "transition-colors duration-200 ease-standard",
+          compact ? "justify-center px-2" : "gap-2.5 px-2.5",
+          isActive
+            ? "border-brand-border bg-brand-subtle font-semibold text-brand-hover"
+            : "border-transparent text-ink-muted hover:bg-surface-sunken hover:text-ink",
+        ].join(" ")
+      }
+    >
+      {({ isActive }) => (
+        <>
+          {/* Active state is a shape as well as a colour (`color-not-only`). */}
+          {isActive && (
+            <span
+              aria-hidden="true"
+              className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-brand"
+            />
+          )}
+          <Icon name={ICON[item.icon] || "dashboard"} size={16} />
+          {/* The label stays in the accessibility tree when collapsed, so the
+              link never becomes an unnamed icon (`nav-label-icon`). */}
+          <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+          {isActive && <span className="sr-only">(current page)</span>}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+export default function Sidebar({
+  collapsed = false,
+  onToggleCollapse,
+  mobileOpen = false,
+  onCloseMobile,
+}) {
+  const { user } = useAdminAuth();
   const { tenantName, logoUrl, primaryColor } = useTenantBranding();
-  const roleLabel = getRoleLabel(user);
+  const compact = collapsed && !mobileOpen;
+
+  // Navigation follows the user's role permissions, so a custom role created in
+  // Roles & permissions gets the right menu without changing this file.
+  const navGroups = getAdminNav(user);
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") onCloseMobile?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen, onCloseMobile]);
+
+  const asideClass = [
+    "z-50 flex h-full min-h-0 shrink-0 flex-col border-r border-line bg-surface",
+    "fixed inset-y-0 left-0 lg:static",
+    compact ? "w-[4.5rem]" : "w-60 sm:w-64",
+    mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+    "transition-transform duration-200 ease-standard lg:transition-[width]",
+  ].join(" ");
 
   return (
-    <aside className="admin-sidebar flex w-60 shrink-0 flex-col">
-      <div className="admin-sidebar-brand">
-        <div className="flex w-full items-center gap-3">
-          <BrandMark
-            tenantName={tenantName}
-            logoUrl={logoUrl}
-            primaryColor={primaryColor}
-            roleLabel={roleLabel}
-          />
-        </div>
-      </div>
+    <>
+      {mobileOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-40 bg-ink/40 lg:hidden"
+          aria-label="Close menu"
+          onClick={onCloseMobile}
+        />
+      )}
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
-        {TENANT_NAV.map((group) => (
-          <div key={group.section}>
-            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              {group.section}
-            </p>
-            <div className="space-y-0.5">
-              {group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-                  <NavIcon name={item.icon} />
-                  {item.label}
-                </NavLink>
-              ))}
-            </div>
+      <aside className={asideClass} aria-label="Admin navigation">
+        <div
+          className={`flex h-14 shrink-0 items-center gap-2 border-b border-line ${
+            compact ? "justify-center px-2" : "justify-between px-3"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark
+              tenantName={tenantName}
+              logoUrl={logoUrl}
+              primaryColor={primaryColor}
+              compact={compact}
+            />
           </div>
-        ))}
-      </nav>
 
-      <div className="shrink-0 border-t border-slate-100 p-4">
-        {user && (
-          <div className="flex flex-col gap-3">
-            <Link to="/admin/profile" className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-50 transition-colors">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-50 text-xs font-semibold text-indigo-600 border border-indigo-100">
-                {user.profilePhoto ? (
-                  <img src={user.profilePhoto} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  (user.name?.[0] || user.email?.[0] || "?").toUpperCase()
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-800">
-                  {user.name || user.email}
-                </p>
-                <p className="truncate text-xs text-slate-500">
-                  {roleLabel}
-                </p>
-              </div>
-            </Link>
+          {!compact && (
             <button
               type="button"
-              onClick={logout}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-100 bg-rose-50/50 px-3 py-2 text-xs font-medium text-rose-600 shadow-sm hover:bg-rose-50 hover:text-rose-700 transition-all active:scale-[0.98]"
+              onClick={onToggleCollapse}
+              aria-expanded
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-control text-ink-subtle transition-colors duration-200 ease-standard hover:bg-surface-sunken hover:text-ink lg:inline-flex"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-              Logout
+              <Icon name="chevronsLeft" size={16} />
             </button>
-          </div>
-        )}
-        <div className="mt-3 text-center">
-          <PoweredBySkillAra />
+          )}
         </div>
-      </div>
-    </aside>
+
+        <nav
+          className={`min-h-0 flex-1 space-y-4 overflow-y-auto py-3 ${compact ? "px-2" : "px-2.5"}`}
+          aria-label="Sections"
+        >
+          {navGroups.map((group) => (
+            <div key={group.section}>
+              {compact ? (
+                <hr className="mx-2 mb-2 border-line" aria-hidden="true" />
+              ) : (
+                <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-subtle">
+                  {group.section}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map((item) => (
+                  <NavItem
+                    key={item.to}
+                    item={item}
+                    compact={compact}
+                    onNavigate={onCloseMobile}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <SidebarFooter
+          compact={compact}
+          onToggleCollapse={onToggleCollapse}
+          onNavigate={onCloseMobile}
+        />
+
+      </aside>
+    </>
   );
+}
+
+export function useSidebarCollapsed(storageKey = STORAGE_KEY) {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(storageKey, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  return [collapsed, toggleCollapsed];
 }

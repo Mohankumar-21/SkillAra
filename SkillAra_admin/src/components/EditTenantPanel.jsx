@@ -9,6 +9,7 @@ import PanelCloseButton from "./ui/PanelCloseButton.jsx";
 import { getRootDomain } from "../utils/tenant.js";
 import { buildLogoPayload, clearLogoPayload, getTenantLogoUrl } from "../utils/tenantLogo.js";
 import { getPlanId } from "./create-tenant/utils.js";
+import { DEFAULT_BRAND_PRIMARY, DEFAULT_BRAND_SECONDARY } from "./create-tenant/constants.js";
 
 export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
   const { toast } = useToast();
@@ -27,8 +28,8 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
     subscriptionStatus: "ACTIVE",
     sub_domain: "",
     welcomeMessage: "",
-    primaryColor: "#4F46E5",
-    secondaryColor: "#7C3AED",
+    primaryColor: DEFAULT_BRAND_PRIMARY,
+    secondaryColor: DEFAULT_BRAND_SECONDARY,
   });
 
   useEffect(() => {
@@ -42,8 +43,8 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
           subscriptionStatus: tenant.subscriptionStatus || "ACTIVE",
           sub_domain: tenant.sub_domain || "",
           welcomeMessage: tenant.branding?.welcome_message || "",
-          primaryColor: tenant.branding?.primary_color || "#4F46E5",
-          secondaryColor: tenant.branding?.secondary_color || "#7C3AED",
+          primaryColor: tenant.branding?.primary_color || DEFAULT_BRAND_PRIMARY,
+          secondaryColor: tenant.branding?.secondary_color || DEFAULT_BRAND_SECONDARY,
         });
         setLogoPreview(getTenantLogoUrl(tenant.logo));
         setPlans(Array.isArray(planList) ? planList : []);
@@ -93,13 +94,13 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col bg-white">
-      <header className="shrink-0 border-b border-slate-200 px-6 py-5">
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-surface">
+      <header className="shrink-0 border-b border-line px-6 py-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Edit</p>
-            <h2 className="mt-1 text-xl font-bold text-slate-900">Organization settings</h2>
-            <p className="mt-1 font-mono text-sm text-slate-500">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand">Edit</p>
+            <h2 className="mt-1 text-xl font-bold text-ink">Organization settings</h2>
+            <p className="mt-1 font-mono text-sm text-ink-subtle">
               {form.sub_domain}.{root}
             </p>
           </div>
@@ -109,7 +110,7 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
 
       <div className="flex-1 overflow-y-auto px-6 py-6">
         {loading ? (
-          <p className="text-slate-500">Loading...</p>
+          <p className="text-ink-subtle">Loading...</p>
         ) : (
           <form id="edit-tenant-form" onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-5">
             <FileUpload
@@ -126,7 +127,7 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
                   setLogoFile(null);
                   setLogoPreview(null);
                 }}
-                className="text-xs text-red-600 hover:underline"
+                className="text-xs text-danger hover:underline"
               >
                 Remove logo
               </button>
@@ -186,11 +187,11 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
               ]}
             />
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="rounded-surface border border-line bg-surface-sunken p-4">
               <label className="flex cursor-pointer items-center justify-between gap-4">
                 <div>
-                  <p className="text-sm font-medium text-slate-900">Organization status</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm font-medium text-ink">Organization status</p>
+                  <p className="text-xs text-ink-subtle">
                     Inactive organizations cannot log in or be resolved.
                   </p>
                 </div>
@@ -200,17 +201,17 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
                   aria-checked={form.status}
                   onClick={() => setForm({ ...form, status: !form.status })}
                   className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                    form.status ? "bg-emerald-500" : "bg-slate-300"
+                    form.status ? "bg-success" : "bg-line-strong"
                   }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    className={`inline-block h-5 w-5 transform rounded-full bg-surface shadow transition-transform ${
                       form.status ? "translate-x-6" : "translate-x-1"
                     }`}
                   />
                 </button>
               </label>
-              <p className="mt-2 text-xs font-medium text-slate-600">
+              <p className="mt-2 text-xs font-medium text-ink-muted">
                 {form.status ? "Active — workspace is accessible" : "Inactive — workspace is disabled"}
               </p>
             </div>
@@ -218,7 +219,7 @@ export default function EditTenantPanel({ tenantId, onClose, onSaved }) {
         )}
       </div>
 
-      <footer className="shrink-0 border-t border-slate-200 bg-slate-50 px-6 py-4">
+      <footer className="shrink-0 border-t border-line bg-surface-sunken px-6 py-4">
         <div className="flex justify-end gap-3">
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel

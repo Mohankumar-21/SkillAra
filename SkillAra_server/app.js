@@ -11,6 +11,7 @@ import logger from "./core/logger.js";
 import { errorHandler } from "./utils/error-handler.js";
 import routes from "./routes/index.js";
 import { tenantContext } from "./middlewares/tenant-context.js";
+import "./cron/studentAnalyticsCron.js"; // Register nightly student analytics cron
 import { corsOrigin } from "./utils/cors.js";
 import { generalApiLimiter } from "./middleware/rateLimiter.js";
 
@@ -37,8 +38,8 @@ export function createApp() {
     })
   );
   app.use(cookieParser());
-  app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "1mb" }));
-  app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || "1mb" }));
+  app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "5mb" }));
+  app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || "5mb" }));
   app.use((req, _res, next) => {
     if (req.body && typeof req.body === "object") {
       req.body = sanitize(req.body);

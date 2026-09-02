@@ -6,11 +6,10 @@ import {
   getMasterCategories,
   getMasterDataItem,
   listMasterData,
-  seedMasterDataForTenant,
   updateMasterDataItem,
 } from "../controllers/masterDataController.js";
 import { MASTER_DATA_CATEGORY_KEYS } from "../data/masterDataCatalog.js";
-import { requireAuth, requireRole, requireTenant } from "../middlewares/auth.js";
+import { requireAuth, requirePermission, requireTenant } from "../middlewares/auth.js";
 import { requireDb } from "../utils/db-state.js";
 import { validateBody } from "../utils/validate.js";
 
@@ -18,10 +17,18 @@ const router = express.Router();
 
 const categorySchema = z.enum(MASTER_DATA_CATEGORY_KEYS);
 
+const codeSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .refine((v) => v === "" || /^[A-Z0-9]{3}$/.test(v), {
+    message: "Code must be exactly 3 letters or numbers",
+  });
+
 const createSchema = z.object({
   category: categorySchema,
   name: z.string().trim().min(2).max(80),
-  code: z.string().trim().max(30).optional(),
+  code: codeSchema.optional(),
   description: z.string().trim().max(500).optional(),
   status: z.enum(["active", "inactive"]).optional(),
   sortOrder: z.number().int().min(0).max(9999).optional(),
@@ -30,7 +37,7 @@ const createSchema = z.object({
 const updateSchema = z
   .object({
     name: z.string().trim().min(2).max(80).optional(),
-    code: z.string().trim().max(30).optional(),
+    code: codeSchema.optional(),
     description: z.string().trim().max(500).optional(),
     status: z.enum(["active", "inactive"]).optional(),
     sortOrder: z.number().int().min(0).max(9999).optional(),
@@ -41,26 +48,17 @@ router.get(
   "/categories",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "view"),
   getMasterCategories
-);
-
-router.post(
-  "/seed",
-  requireDb,
-  requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
-  requireTenant,
-  seedMasterDataForTenant
 );
 
 router.get(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "view"),
   listMasterData
 );
 
@@ -68,8 +66,8 @@ router.get(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "view"),
   getMasterDataItem
 );
 
@@ -77,8 +75,8 @@ router.post(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "edit"),
   validateBody(createSchema),
   createMasterDataItem
 );
@@ -87,8 +85,8 @@ router.patch(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "edit"),
   validateBody(updateSchema),
   updateMasterDataItem
 );
@@ -97,8 +95,8 @@ router.delete(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("org-settings", "manage"),
   deleteMasterDataItem
 );
 

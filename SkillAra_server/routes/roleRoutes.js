@@ -8,13 +8,20 @@ import {
   listTenantRoles,
   updateTenantRole,
 } from "../controllers/roleController.js";
-import { requireAuth, requireRole, requireTenant } from "../middlewares/auth.js";
+import { requireAuth, requireTenant, requirePermission } from "../middlewares/auth.js";
 import { requireDb } from "../utils/db-state.js";
 import { validateBody } from "../utils/validate.js";
 
 const router = express.Router();
 
-const permissionsSchema = z.record(z.array(z.string()));
+/**
+ * { moduleId: [action, ...] }.
+ *
+ * Both arguments are required: in Zod 4 a single-argument z.record() reads that schema as
+ * the KEY type, so z.record(z.array(z.string())) rejected every module id as an invalid key
+ * and made all role create/update calls carrying permissions fail validation.
+ */
+const permissionsSchema = z.record(z.string(), z.array(z.string()));
 
 const createRoleSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -36,8 +43,8 @@ router.get(
   "/permission-modules",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "view"),
   getTenantPermissionModules
 );
 
@@ -45,8 +52,8 @@ router.get(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "view"),
   listTenantRoles
 );
 
@@ -54,8 +61,8 @@ router.get(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "view"),
   getTenantRole
 );
 
@@ -63,8 +70,8 @@ router.post(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "create"),
   validateBody(createRoleSchema),
   createTenantRole
 );
@@ -73,8 +80,8 @@ router.patch(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "edit"),
   validateBody(updateRoleSchema),
   updateTenantRole
 );
@@ -83,8 +90,8 @@ router.delete(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("roles", "delete"),
   deleteTenantRole
 );
 

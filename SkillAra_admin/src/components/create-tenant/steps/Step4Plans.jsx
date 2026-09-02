@@ -1,8 +1,31 @@
-import { useEffect, useState } from "react";
-import { fetchPlans } from "../../../api/admin.js";
 import { PLAN_DISPLAY, PLAN_FEATURES } from "../constants.js";
-import { getPlanId, mapPlanFeatures, normalizePlans } from "../utils.js";
+import { getPlanId, mapPlanFeatures } from "../utils.js";
+import Icon from "../../ui/Icon.jsx";
 import { Badge, Card, Skeleton } from "../../ui/primitives.jsx";
+
+/**
+ * A feature row. Inclusion is carried by an icon and screen-reader text, not by
+ * colour alone (`color-not-only`).
+ */
+function FeatureRow({ label, value }) {
+  const included = typeof value === "boolean" ? value : Boolean(value);
+  const detail = typeof value === "boolean" ? null : value;
+
+  return (
+    <li className="flex items-center justify-between gap-3 text-sm">
+      <span className="text-ink-muted">{label}</span>
+      <span
+        className={`inline-flex items-center gap-1.5 ${
+          included ? "text-success" : "text-ink-subtle"
+        }`}
+      >
+        <Icon name={included ? "check" : "minus"} size={14} />
+        <span className="sr-only">{included ? "included" : "not included"}</span>
+        {detail && <span className="tabular not-sr-only text-ink">{detail}</span>}
+      </span>
+    </li>
+  );
+}
 
 function PlanCard({ plan, selected, onSelect, display }) {
   const features = mapPlanFeatures(plan);
@@ -12,39 +35,35 @@ function PlanCard({ plan, selected, onSelect, display }) {
     <button
       type="button"
       onClick={() => onSelect(getPlanId(plan))}
-      className={`group relative w-full rounded-2xl border-2 p-5 text-left transition-all duration-200 ${
+      aria-pressed={selected}
+      className={`relative w-full rounded-surface border p-5 text-left transition-colors duration-200 ease-standard ${
         selected
-          ? "border-indigo-500 bg-indigo-50/50 shadow-md ring-2 ring-indigo-500/20"
-          : "border-slate-200 bg-white hover:border-indigo-300 hover:shadow-md"
+          ? "border-brand bg-brand-subtle ring-[3px] ring-brand-muted"
+          : "border-line bg-surface hover:border-line-strong"
       }`}
     >
       {recommended && (
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-0.5 text-xs font-semibold text-white shadow">
+        <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
           Recommended
         </span>
       )}
+
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-lg font-semibold text-slate-900">{display?.label || plan.name}</h3>
-        {selected && <Badge variant="brand">Selected</Badge>}
+        <h3 className="text-lg font-semibold text-ink">{display?.label || plan.name}</h3>
+        {selected && <Badge variant="brand" icon={false}>Selected</Badge>}
       </div>
-      <p className="mt-1 text-sm text-slate-500">{display?.description}</p>
+
+      <p className="mt-1 text-sm text-ink-muted">{display?.description}</p>
+
       <p className="mt-4">
-        <span className="text-3xl font-bold text-slate-900">${plan.price}</span>
-        <span className="text-sm text-slate-500">/{plan.billingCycle}</span>
+        <span className="tabular text-3xl font-bold text-ink">${plan.price}</span>
+        <span className="text-sm text-ink-subtle">/{plan.billingCycle}</span>
       </p>
-      <ul className="mt-5 space-y-2 border-t border-slate-100 pt-4">
-        {PLAN_FEATURES.map(({ key, label }) => {
-          const val = features[key];
-          const enabled = typeof val === "boolean" ? val : Boolean(val);
-          return (
-            <li key={key} className="flex items-center justify-between text-sm">
-              <span className="text-slate-600">{label}</span>
-              <span className={enabled ? "text-emerald-600" : "text-slate-300"}>
-                {typeof val === "boolean" ? (enabled ? "✔" : "—") : enabled ? `✔ ${val}` : "—"}
-              </span>
-            </li>
-          );
-        })}
+
+      <ul className="mt-5 space-y-2 border-t border-line pt-4">
+        {PLAN_FEATURES.map(({ key, label }) => (
+          <FeatureRow key={key} label={label} value={features[key]} />
+        ))}
       </ul>
     </button>
   );
@@ -53,19 +72,24 @@ function PlanCard({ plan, selected, onSelect, display }) {
 function EnterpriseCard() {
   const display = PLAN_DISPLAY.ENTERPRISE;
   return (
-    <Card className="relative border-2 border-dashed border-slate-200 opacity-90">
-      <h3 className="text-lg font-semibold text-slate-900">{display.label}</h3>
-      <p className="mt-1 text-sm text-slate-500">{display.description}</p>
-      <p className="mt-4 text-2xl font-bold text-slate-900">Custom</p>
-      <ul className="mt-5 space-y-2 text-sm text-slate-600">
+    <Card className="border-dashed p-5">
+      <h3 className="text-lg font-semibold text-ink">{display.label}</h3>
+      <p className="mt-1 text-sm text-ink-muted">{display.description}</p>
+      <p className="mt-4 text-2xl font-bold text-ink">Custom</p>
+
+      <ul className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
         {PLAN_FEATURES.map(({ label }) => (
-          <li key={label}>✔ Unlimited {label}</li>
+          <li key={label} className="flex items-center gap-2 text-ink-muted">
+            <Icon name="check" size={14} className="text-success" />
+            Unlimited {label}
+          </li>
         ))}
       </ul>
+
       <button
         type="button"
         disabled
-        className="mt-5 w-full rounded-xl border border-slate-200 py-2 text-sm text-slate-400"
+        className="mt-5 min-h-9 w-full rounded-control border border-line-strong text-sm text-ink-subtle"
       >
         Contact sales
       </button>
@@ -73,50 +97,46 @@ function EnterpriseCard() {
   );
 }
 
-export default function Step4Plans({ form, setForm, errors }) {
-  const [plans, setPlans] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchPlans()
-      .then((data) => {
-        const list = normalizePlans(data);
-        setPlans(list);
-        setForm((f) => {
-          if (String(f.planId || "").trim()) return f;
-          const starter = list.find((p) => p.name === "BASIC") || list.find((p) => p.name === "FREE");
-          return starter ? { ...f, planId: getPlanId(starter) } : f;
-        });
-      })
-      .finally(() => setLoading(false));
-  }, [setForm]);
+export default function Step4Plans({
+  form,
+  setForm,
+  errors,
+  onFieldChange,
+  plans = [],
+  plansLoading = false,
+}) {
+  const selectPlan = (id) => {
+    if (onFieldChange) onFieldChange("planId", id);
+    else setForm((f) => ({ ...f, planId: id }));
+  };
 
   return (
-    <div className="wizard-step-in space-y-6">
+    <div className="animate-fade-rise space-y-6">
       {errors.planId && (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="flex items-center gap-1.5 text-sm text-danger" role="alert">
+          <Icon name="danger" size={15} />
           {errors.planId}
         </p>
       )}
 
-      {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {plansLoading ? (
+        <div className="grid gap-4 pt-3 sm:grid-cols-2 xl:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-80" />
           ))}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 pt-3 sm:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
             const planId = getPlanId(plan);
             return (
-            <PlanCard
-              key={planId}
-              plan={plan}
-              selected={String(form.planId) === planId}
-              onSelect={(id) => setForm((f) => ({ ...f, planId: id }))}
-              display={PLAN_DISPLAY[plan.name]}
-            />
+              <PlanCard
+                key={planId}
+                plan={plan}
+                selected={String(form.planId) === planId}
+                onSelect={selectPlan}
+                display={PLAN_DISPLAY[plan.name]}
+              />
             );
           })}
           <EnterpriseCard />

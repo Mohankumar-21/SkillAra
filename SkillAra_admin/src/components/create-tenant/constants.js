@@ -1,3 +1,7 @@
+/** Default branding a new tenant starts with — the SkillAra product palette. */
+export const DEFAULT_BRAND_PRIMARY = "#0F766E";
+export const DEFAULT_BRAND_SECONDARY = "#0D9488";
+
 export const WIZARD_STEPS = [
   {
     id: 1,
@@ -83,9 +87,9 @@ export const TIMEZONES = [
 export const CURRENCIES = ["USD", "EUR", "GBP", "INR", "CAD", "AUD", "SGD", "AED"];
 
 export const PLAN_DISPLAY = {
-  FREE: { label: "Free", description: "For individuals getting started", recommended: false },
-  BASIC: { label: "Starter", description: "Growing academies & teams", recommended: true },
-  PREMIUM: { label: "Professional", description: "Scale with advanced AI", recommended: false },
+  FREE: { label: "Free", description: "For individuals and small teams getting started", recommended: false },
+  STARTER: { label: "Starter", description: "Growing academies & teams", recommended: true },
+  PROFESSIONAL: { label: "Professional", description: "Scale with advanced AI & community", recommended: false },
   ENTERPRISE: {
     label: "Enterprise",
     description: "Custom limits & dedicated support",
@@ -104,13 +108,13 @@ export const PLAN_FEATURES = [
   { key: "certificates", label: "Certificates" },
   { key: "community", label: "Community" },
   { key: "analytics", label: "Analytics" },
+  { key: "mentorship", label: "Mentorship" },
+  { key: "mockInterviews", label: "Mock Interviews" },
 ];
 
 export const INITIAL_FORM = {
   tenant_name: "",
   orgTypeId: "",
-  industry: "",
-  website: "",
   email: "",
   phone: "",
   country: "",
@@ -119,8 +123,8 @@ export const INITIAL_FORM = {
   sub_domain: "",
   logo: null,
   favicon: null,
-  primaryColor: "#4F46E5",
-  secondaryColor: "#7C3AED",
+  primaryColor: DEFAULT_BRAND_PRIMARY,
+  secondaryColor: DEFAULT_BRAND_SECONDARY,
   welcomeMessage: "",
   planId: "",
   owner_first: "",
@@ -131,4 +135,21 @@ export const INITIAL_FORM = {
   owner_confirm: "",
   owner_role: "TENANT_ADMIN",
   status: true,
+};
+
+/** Human labels for the wizard error summary. */
+export const FIELD_LABELS = {
+  tenant_name: "Organization name",
+  orgTypeId: "Organization type",
+  email: "Contact email",
+  phone: "Phone",
+  country: "Country",
+  timezone: "Timezone",
+  currency: "Currency",
+  sub_domain: "Subdomain",
+  planId: "Plan",
+  owner_first: "Owner first name",
+  owner_last: "Owner last name",
+  owner_email: "Owner email",
+  owner_phone: "Owner phone",
 };

@@ -2,17 +2,19 @@ import { PLAN_DISPLAY } from "./constants.js";
 
 export function mapPlanFeatures(plan) {
   const f = plan?.features || {};
-  const tier = plan?.name || "FREE";
+  const tier = plan?.name?.toUpperCase() || "FREE";
   return {
-    students: f.maxUsers ?? 0,
-    instructors: Math.max(1, Math.floor((f.maxUsers ?? 0) / 10)),
-    courses: f.maxCourses ?? 0,
-    storage: f.storageLimit ? `${f.storageLimit >= 1024 ? `${(f.storageLimit / 1024).toFixed(0)} GB` : `${f.storageLimit} MB`}` : "—",
-    aiCredits: f.maxAIRequests ?? 0,
-    liveClasses: tier !== "FREE",
-    certificates: tier !== "FREE",
-    community: tier === "PREMIUM" || tier === "ENTERPRISE",
-    analytics: Boolean(f.analyticsAccess),
+    students: f.maxStudents != null ? f.maxStudents : (tier === "FREE" ? 25 : (f.maxUsers ?? "Unlimited")),
+    instructors: f.maxInstructors != null ? f.maxInstructors : (tier === "FREE" ? 2 : (f.maxUsers ? Math.max(1, Math.floor(f.maxUsers / 10)) : "Unlimited")),
+    courses: f.maxCourses != null ? f.maxCourses : (tier === "FREE" ? 5 : "Unlimited"),
+    storage: f.storageLimit ? `${f.storageLimit >= 1024 ? `${(f.storageLimit / 1024).toFixed(0)} GB` : `${f.storageLimit} MB`}` : (tier === "FREE" ? "1 GB" : "Unlimited"),
+    aiCredits: f.aiCredits != null ? f.aiCredits : (f.maxAIRequests ?? (tier === "FREE" ? 50 : "Unlimited")),
+    liveClasses: f.liveClassesEnabled !== undefined ? Boolean(f.liveClassesEnabled) : tier !== "FREE",
+    certificates: f.certificatesEnabled !== undefined ? Boolean(f.certificatesEnabled) : tier !== "FREE",
+    community: f.communityEnabled !== undefined ? Boolean(f.communityEnabled) : (tier === "PROFESSIONAL" || tier === "ENTERPRISE"),
+    analytics: Boolean(f.analyticsEnabled || f.analyticsAccess),
+    mentorship: Boolean(f.mentorshipEnabled),
+    mockInterviews: Boolean(f.mockInterviewsEnabled),
   };
 }
 

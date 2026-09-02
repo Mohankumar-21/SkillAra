@@ -1,20 +1,28 @@
-import { useCallback, useState } from "react";
-import { createTenant } from "../../api/admin.js";
+import { useCallback, useEffect, useState } from "react";
+import { createTenant, fetchOrganizationTypes, fetchPlans } from "../../api/admin.js";
 import { getErrorMessage } from "../../api/client.js";
 import { getRootDomain } from "../../utils/tenant.js";
 import { useToast } from "../ui/Toast.jsx";
 import ProgressStepper from "../ui/ProgressStepper.jsx";
-import { Button } from "../ui/primitives.jsx";
+import { Button, ErrorSummary } from "../ui/primitives.jsx";
+import ConfirmDialog from "../ui/ConfirmDialog.jsx";
 import PanelCloseButton from "../ui/PanelCloseButton.jsx";
-import { INITIAL_FORM, WIZARD_STEPS } from "./constants.js";
+import {
+  DEFAULT_BRAND_PRIMARY,
+  DEFAULT_BRAND_SECONDARY,
+  FIELD_LABELS,
+  INITIAL_FORM,
+  WIZARD_STEPS,
+} from "./constants.js";
 import Step1OrganizationInfo from "./steps/Step1OrganizationInfo.jsx";
 import Step2Subdomain from "./steps/Step2Subdomain.jsx";
 import Step3Branding from "./steps/Step3Branding.jsx";
 import Step4Plans from "./steps/Step4Plans.jsx";
 import Step5Owner from "./steps/Step5Owner.jsx";
 import Step6Review from "./steps/Step6Review.jsx";
-import { slugifyOrgName, validateStep } from "./validation.js";
+import { slugifyOrgName, validateAllSteps, validateField, validateStep } from "./validation.js";
 import { buildLogoPayload } from "../../utils/tenantLogo.js";
+import { getPlanId } from "./utils.js";
 
 export default function CreateTenantWizard({ onSuccess, onCancel }) {
   const { toast } = useToast();
@@ -25,8 +33,81 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
   const [subdomainAvailable, setSubdomainAvailable] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmClose, setShowConfirmClose] = useState(false);
+  const [orgTypes, setOrgTypes] = useState([]);
+  const [orgTypesLoading, setOrgTypesLoading] = useState(true);
+  const [plans, setPlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setOrgTypesLoading(true);
+    setPlansLoading(true);
+
+    Promise.all([fetchOrganizationTypes(), fetchPlans()])
+      .then(([types, planList]) => {
+        if (cancelled) return;
+        const typeList = Array.isArray(types) ? types : [];
+        const normalizedPlans = Array.isArray(planList) ? planList : [];
+        setOrgTypes(typeList);
+        setPlans(normalizedPlans);
+        setForm((f) => {
+          let next = f;
+          if (!String(f.orgTypeId || "").trim()) {
+            const first = typeList.find((t) => t.status === "active") || typeList[0];
+            if (first) next = { ...next, orgTypeId: first.id || first._id };
+          }
+          if (!String(next.planId || "").trim()) {
+            const starter =
+              normalizedPlans.find((p) => p.name === "BASIC") ||
+              normalizedPlans.find((p) => p.name === "FREE");
+            if (starter) next = { ...next, planId: getPlanId(starter) };
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOrgTypes([]);
+        setPlans([]);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setOrgTypesLoading(false);
+        setPlansLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const currentStepMeta = WIZARD_STEPS[step - 1];
+
+  const setFormValue = useCallback((patch) => {
+    setForm((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const clearFieldError = useCallback((field) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const validateFieldBlur = useCallback((field, value) => {
+    const message = validateField(field, value, form);
+    setErrors((prev) => {
+      if (!message) {
+        if (!prev[field]) return prev;
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      }
+      return { ...prev, [field]: message };
+    });
+  }, [form]);
 
   const goNext = () => {
     const stepErrors = validateStep(step, form);
@@ -44,7 +125,11 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
       setForm((f) => ({
         ...f,
         sub_domain: f.sub_domain || slugifyOrgName(f.tenant_name),
-        owner_email: f.owner_email || f.email,
+        // Keep owner email aligned with contact unless the user already set a different one.
+        owner_email: !f.owner_email || f.owner_email === f._lastSyncedContactEmail
+          ? f.email
+          : f.owner_email,
+        _lastSyncedContactEmail: f.email,
       }));
     }
     if (step === 4) {
@@ -73,11 +158,14 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
   }, []);
 
   const handleCreate = async () => {
-    const stepErrors = validateStep(5, form);
-    if (Object.keys(stepErrors).length > 0) {
-      setErrors(stepErrors);
-      setStep(5);
-      toast("Please complete owner details.", "error");
+    const allErrors = validateAllSteps(form, { subdomainAvailable });
+    if (Object.keys(allErrors).length > 0) {
+      setErrors(allErrors);
+      const firstInvalidStep = [1, 2, 3, 4, 5].find((s) =>
+        Object.keys(validateStep(s, form)).length > 0 || (s === 2 && subdomainAvailable !== true)
+      );
+      if (firstInvalidStep) setStep(firstInvalidStep);
+      toast("Please fix validation errors before creating the organization.", "error");
       return;
     }
 
@@ -91,8 +179,6 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
         email: form.email.trim(),
         phone: form.phone.trim(),
         orgTypeId: form.orgTypeId,
-        industry: form.industry,
-        website: form.website.trim(),
         country: form.country,
         timezone: form.timezone,
         currency: form.currency,
@@ -104,22 +190,29 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
         logo: buildLogoPayload(form.logo),
         branding: {
           welcome_message: form.welcomeMessage?.trim() || "",
-          primary_color: form.primaryColor || "#4F46E5",
-          secondary_color: form.secondaryColor || "#7C3AED",
+          primary_color: form.primaryColor || DEFAULT_BRAND_PRIMARY,
+          secondary_color: form.secondaryColor || DEFAULT_BRAND_SECONDARY,
         },
         admin: {
           name: `${form.owner_first} ${form.owner_last}`.trim(),
           email: form.owner_email.trim() || form.email.trim(),
           phone: form.owner_phone.trim(),
         },
+        sendWelcomeEmail: true,
       });
       const adminEmail = form.owner_email.trim() || form.email.trim();
       if (data.welcomeEmailSent) {
         toast(`Organization created! Welcome email sent to ${adminEmail}.`, "success");
       } else if (data.temporaryPassword) {
+        const smtpHint =
+          data.welcomeEmailMode === "misconfigured" || data.welcomeEmailMode === "log"
+            ? " Set SMTP_PASS (and SMTP_HOST/SMTP_USER) in the server .env to send emails automatically."
+            : data.welcomeEmailError
+              ? ` Email error: ${data.welcomeEmailError}.`
+              : "";
         toast(
-          `Created. Sign in at ${data.loginUrl || `${sub}.${root}`} — email: ${adminEmail} — temp password: ${data.temporaryPassword}`,
-          "success"
+          `Organization created. Share login with ${adminEmail} — temp password: ${data.temporaryPassword}.${smtpHint}`,
+          "info"
         );
       } else {
         toast(`Organization created! Share login details with ${adminEmail}.`, "success");
@@ -137,42 +230,70 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
     }
   };
 
+  const stepProps = {
+    form,
+    setForm,
+    errors,
+    onFieldBlur: validateFieldBlur,
+    onFieldChange: (field, value) => {
+      setFormValue({ [field]: value });
+      clearFieldError(field);
+    },
+  };
+
   const renderStep = () => {
     switch (step) {
       case 1:
-        return <Step1OrganizationInfo form={form} setForm={setForm} errors={errors} />;
+        return (
+          <Step1OrganizationInfo
+            {...stepProps}
+            orgTypes={orgTypes}
+            orgTypesLoading={orgTypesLoading}
+          />
+        );
       case 2:
         return (
           <Step2Subdomain
-            form={form}
-            setForm={setForm}
-            errors={errors}
+            {...stepProps}
             onAvailabilityChange={handleAvailability}
           />
         );
       case 3:
-        return <Step3Branding form={form} setForm={setForm} />;
+        return <Step3Branding {...stepProps} />;
       case 4:
-        return <Step4Plans form={form} setForm={setForm} errors={errors} />;
+        return (
+          <Step4Plans
+            {...stepProps}
+            plans={plans}
+            plansLoading={plansLoading}
+          />
+        );
       case 5:
-        return <Step5Owner form={form} setForm={setForm} errors={errors} />;
+        return <Step5Owner {...stepProps} />;
       case 6:
-        return <Step6Review form={form} setForm={setForm} />;
+        return (
+          <Step6Review
+            form={form}
+            setForm={setForm}
+            orgTypes={orgTypes}
+            plans={plans}
+          />
+        );
       default:
         return null;
     }
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col bg-white">
-      <header className="shrink-0 border-b border-slate-200 px-6 py-5 lg:px-10">
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-surface">
+      <header className="shrink-0 border-b border-line px-6 py-5 lg:px-10">
         <div className="mx-auto flex max-w-6xl items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-              Skillara Onboarding
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand">
+              SkillAra onboarding
             </p>
-            <h1 className="mt-1 text-2xl font-bold text-slate-900">Create organization</h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <h1 className="mt-1 text-2xl font-bold text-ink">Create organization</h1>
+            <p className="mt-1 text-sm text-ink-muted">
               {currentStepMeta?.description || "Set up a new tenant workspace in a few guided steps."}
             </p>
           </div>
@@ -184,16 +305,24 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
       </header>
 
       <div className="flex-1 overflow-y-auto px-6 py-6 lg:px-10 lg:py-8">
-        <div className="mx-auto w-full max-w-6xl">{renderStep()}</div>
+        <div className="mx-auto w-full max-w-6xl">
+          <ErrorSummary
+            id="wizard-errors"
+            errors={errors}
+            labels={FIELD_LABELS}
+            title="Fix these before continuing"
+          />
+          {renderStep()}
+        </div>
       </div>
 
-      <footer className="shrink-0 border-t border-slate-200 bg-slate-50/80 px-6 py-4 lg:px-10">
+      <footer className="shrink-0 border-t border-line bg-surface-sunken px-6 py-4 lg:px-10">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <Button variant="ghost" onClick={step === 1 ? () => setShowConfirmClose(true) : goBack}>
             {step === 1 ? "Cancel" : "Previous"}
           </Button>
           <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 sm:inline">
+            <span className="hidden text-xs text-ink-subtle sm:inline">
               {step < WIZARD_STEPS.length
                 ? `Next: ${WIZARD_STEPS[step]?.label}`
                 : "Final step"}
@@ -209,28 +338,16 @@ export default function CreateTenantWizard({ onSuccess, onCancel }) {
         </div>
       </footer>
 
-      {showConfirmClose && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-          <div className="wizard-step-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" role="dialog">
-            <h3 className="text-lg font-semibold text-slate-900">Discard progress?</h3>
-            <p className="mt-2 text-sm text-slate-500">
-              Your entered information will be lost if you leave now.
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <Button variant="secondary" onClick={() => setShowConfirmClose(false)}>
-                Keep editing
-              </Button>
-              <Button
-                variant="primary"
-                className="!from-red-600 !to-red-600 hover:!from-red-500 hover:!to-red-500"
-                onClick={() => onCancel?.()}
-              >
-                Discard
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={showConfirmClose}
+        danger
+        title="Discard progress?"
+        message="Everything you have entered in this wizard will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => onCancel?.()}
+        onCancel={() => setShowConfirmClose(false)}
+      />
     </div>
   );
 }

@@ -13,17 +13,19 @@ import {
 import { getErrorMessage } from "../api/client.js";
 
 import Breadcrumb from "../components/ui/Breadcrumb.jsx";
-import FilterBar from "../components/ui/FilterBar.jsx";
+import Tabs from "../components/ui/Tabs.jsx";
+import Icon from "../components/ui/Icon.jsx";
 import Pagination from "../components/ui/Pagination.jsx";
 import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
 import Drawer from "../components/ui/Drawer.jsx";
-import { EmptyState, TableSkeleton } from "../components/ui/OrgBadges.jsx";
+import { EmptyState, PageHeader, TableSkeleton } from "../components/ui/primitives.jsx";
 import { useToast } from "../components/ui/Toast.jsx";
 import { usePagination } from "../hooks/usePagination.js";
+import { BTN_PRIMARY, BTN_SECONDARY, INPUT, TABLE_SHELL } from "../components/ui/styles.js";
 
 
 
-const inputClass = "admin-input";
+const inputClass = INPUT;
 
 
 
@@ -45,19 +47,19 @@ function RequestStatusBadge({ status }) {
 
   const styles = {
 
-    PENDING: "bg-amber-100 text-amber-600",
+    PENDING: "bg-warning-subtle text-warning",
 
-    APPROVED: "bg-emerald-100 text-emerald-600",
+    APPROVED: "bg-success-subtle text-success",
 
-    REJECTED: "bg-red-100 text-red-600",
+    REJECTED: "bg-danger-subtle text-danger",
 
-    CANCELLED: "bg-slate-100 text-slate-600",
+    CANCELLED: "bg-surface-sunken text-ink-muted",
 
   };
 
   return (
 
-    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status] || "bg-slate-100 text-slate-600"}`}>
+    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status] || "bg-surface-sunken text-ink-muted"}`}>
 
       {status}
 
@@ -218,121 +220,105 @@ export default function OwnershipRequests() {
 
       <Breadcrumb items={[{ label: "Platform", to: "/" }, { label: "Ownership transfers" }]} />
 
+      <PageHeader
+        title="Ownership transfer requests"
+        description="Review and approve organization ownership changes submitted by tenant owners."
+        actions={
+          pendingCount > 0 ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-subtle px-3 py-1 text-sm font-medium text-warning">
+              <Icon name="clock" size={14} />
+              {pendingCount} pending
+            </span>
+          ) : null
+        }
+      />
 
+      <Tabs
+        ariaLabel="Filter requests by status"
+        panelId="ownership-requests-panel"
+        value={statusFilter}
+        onChange={setStatusFilter}
+        tabs={[
+          { value: "PENDING", label: "Pending", count: pendingCount },
+          { value: "APPROVED", label: "Approved" },
+          { value: "REJECTED", label: "Rejected" },
+          { value: "CANCELLED", label: "Cancelled" },
+          { value: "", label: "All" },
+        ]}
+      />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-
-        <div>
-
-          <h1 className="text-2xl font-bold text-slate-900">Ownership transfer requests</h1>
-
-          <p className="mt-1 text-slate-500">
-
-            Review and approve organization ownership changes submitted by tenant owners.
-
-          </p>
-
-        </div>
-
-        {statusFilter === "PENDING" && pendingCount > 0 && (
-
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-600">
-
-            {pendingCount} pending
-
-          </span>
-
-        )}
-
-      </div>
-
-
-
-      <FilterBar className="mt-6">
-        {["PENDING", "APPROVED", "REJECTED", "CANCELLED", ""].map((s) => (
-          <button
-            key={s || "all"}
-            type="button"
-            onClick={() => setStatusFilter(s)}
-            className={`admin-interactive rounded-lg px-3 py-1.5 text-sm ${
-              statusFilter === s
-                ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/20"
-                : "border border-slate-200 text-slate-500 hover:border-indigo-200 hover:bg-indigo-50/70 hover:text-indigo-700"
-            }`}
-          >
-            {s || "All"}
-          </button>
-        ))}
-      </FilterBar>
-
-      <div className="admin-table mt-4">
+      <div id="ownership-requests-panel" role="tabpanel" className={`${TABLE_SHELL} mt-4`}>
         {loading ? (
-          <TableSkeleton rows={5} cols={7} />
+          <TableSkeleton rows={5} columns={7} />
         ) : pagedRequests.length === 0 ? (
-          <EmptyState title="No requests" description="No ownership transfer requests match this filter." />
+          <EmptyState
+              icon="transfers"
+              title={statusFilter ? `No ${statusFilter.toLowerCase()} requests` : "No transfer requests"}
+              description="Ownership transfer requests raised by organization owners appear here."
+            />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] text-left text-sm">
-              <thead className="sticky top-0 bg-white">
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="px-5 py-3 font-medium">Organization</th>
-                  <th className="px-5 py-3 font-medium">Current owner</th>
-                  <th className="px-5 py-3 font-medium">New owner</th>
-                  <th className="px-5 py-3 font-medium">Previous owner becomes</th>
-                  <th className="px-5 py-3 font-medium">Requested</th>
-                  <th className="px-5 py-3 font-medium">Status</th>
-                  <th className="px-5 py-3 font-medium">Actions</th>
+            <table className="data-table min-w-[1000px]">
+              <thead>
+                <tr>
+                  <th scope="col">Organization</th>
+                  <th scope="col">Current owner</th>
+                  <th scope="col">New owner</th>
+                  <th scope="col">Previous owner becomes</th>
+                  <th scope="col">Requested</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {pagedRequests.map((req) => (
-                  <tr key={req.id} className="admin-table-row border-b border-slate-100 last:border-0">
+                  <tr key={req.id}>
 
-                    <td className="px-5 py-4">
+                    <td>
 
-                      <p className="font-medium text-slate-900">{req.tenant?.tenant_name || "—"}</p>
+                      <p className="font-medium text-ink">{req.tenant?.tenant_name || "—"}</p>
 
-                      <p className="text-xs text-slate-500">{req.tenant?.sub_domain}</p>
+                      <p className="text-xs text-ink-subtle">{req.tenant?.sub_domain}</p>
 
                     </td>
 
-                    <td className="px-5 py-4 text-slate-700">
+                    <td className="text-ink-muted">
 
                       <p>{req.currentOwner?.name}</p>
 
-                      <p className="text-xs text-slate-500">{req.currentOwner?.email}</p>
+                      <p className="text-xs text-ink-subtle">{req.currentOwner?.email}</p>
 
                     </td>
 
-                    <td className="px-5 py-4 text-slate-700">
+                    <td className="text-ink-muted">
 
                       <p>{req.targetUser?.name}</p>
 
-                      <p className="text-xs text-slate-500">{req.targetUser?.email}</p>
+                      <p className="text-xs text-ink-subtle">{req.targetUser?.email}</p>
 
                     </td>
 
-                    <td className="px-5 py-4 text-slate-500">{PREVIOUS_OWNER_ROLE_LABEL}</td>
+                    <td className="text-ink-subtle">{PREVIOUS_OWNER_ROLE_LABEL}</td>
 
-                    <td className="px-5 py-4 text-slate-500">{formatDate(req.created_on)}</td>
+                    <td className="text-ink-subtle">{formatDate(req.created_on)}</td>
 
-                    <td className="px-5 py-4"><RequestStatusBadge status={req.status} /></td>
+                    <td><RequestStatusBadge status={req.status} /></td>
 
-                    <td className="px-5 py-4">
+                    <td>
 
                       {req.status === "PENDING" ? (
 
                         <div className="flex gap-2">
 
-                          <button type="button" onClick={() => openReview(req)} className="rounded px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50">Review</button>
+                          <button type="button" onClick={() => openReview(req)} className="rounded px-2 py-1 text-xs text-brand hover:bg-brand-subtle">Review</button>
 
-                          <button type="button" onClick={() => setRejectTarget(req)} className="rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50">Reject</button>
+                          <button type="button" onClick={() => setRejectTarget(req)} className="rounded px-2 py-1 text-xs text-danger hover:bg-danger-subtle">Reject</button>
 
                         </div>
 
                       ) : (
 
-                        <button type="button" onClick={() => openReview(req)} className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">View</button>
+                        <button type="button" onClick={() => openReview(req)} className="rounded px-2 py-1 text-xs text-ink-subtle hover:bg-surface-sunken">View</button>
 
                       )}
 
@@ -374,8 +360,8 @@ export default function OwnershipRequests() {
         footer={
           selected?.status === "PENDING" ? (
             <>
-              <button type="button" onClick={() => setSelected(null)} className="admin-btn-secondary">Cancel</button>
-              <button type="button" disabled={submitting} onClick={handleApprove} className="admin-btn-primary disabled:opacity-50">
+              <button type="button" onClick={() => setSelected(null)} className={`${BTN_SECONDARY}`}>Cancel</button>
+              <button type="button" disabled={submitting} onClick={handleApprove} className={`${BTN_PRIMARY} disabled:opacity-50`}>
                 {submitting ? "Approving..." : "Approve transfer"}
               </button>
             </>
@@ -402,7 +388,7 @@ export default function OwnershipRequests() {
 
               <div>
 
-                <label className="mb-1 block text-slate-500">Approval note (optional)</label>
+                <label className="mb-1 block text-ink-subtle">Approval note (optional)</label>
 
                 <textarea value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} rows={2} className={inputClass} />
 
@@ -442,7 +428,7 @@ export default function OwnershipRequests() {
 
           <div className="space-y-3">
 
-            <p>Reject transfer for <strong className="text-slate-800">{rejectTarget?.tenant?.tenant_name}</strong>?</p>
+            <p>Reject transfer for <strong className="text-ink">{rejectTarget?.tenant?.tenant_name}</strong>?</p>
 
             <textarea
 
@@ -486,9 +472,9 @@ function Info({ label, value }) {
 
     <div>
 
-      <p className="text-slate-500">{label}</p>
+      <p className="text-ink-subtle">{label}</p>
 
-      <p className="text-slate-800">{value}</p>
+      <p className="text-ink">{value}</p>
 
     </div>
 

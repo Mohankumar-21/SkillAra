@@ -39,13 +39,17 @@ export const ERROR_MESSAGES = {
   TENANT_WORKSPACE_INVALID: "Invalid workspace name.",
   TENANT_WORKSPACE_NOT_FOUND: "Workspace not found.",
   TENANT_EXISTS: "An organization with this domain, subdomain, or email already exists.",
-  TENANT_EMAIL_IN_USE: "This email is already in use by another organization.",
+  TENANT_EMAIL_IN_USE: "This contact email is already used by another organization.",
+  TENANT_OWNER_EMAIL_IN_USE:
+    "This owner email is already used as another organization's contact email. Use the contact email, or a different owner email.",
   TENANT_OWNER_ROLE_REQUIRED: "The organization owner must have the Organization Owner role.",
   TENANT_STATUS_INVALID: "Status must be true or false.",
   TENANT_CREATE_FAILED: "We couldn't create the organization. Please try again.",
 
   USER_NOT_FOUND: "User not found.",
   USER_EMAIL_EXISTS: "An account with this email already exists in this organization.",
+  USER_EMAIL_CROSS_TENANT_EXISTS:
+    "This email already has a login in another organization. That is allowed — they will use this email to sign in to the new workspace separately.",
   USER_ROLE_INVALID: "Role must be Tutor, Student, or Organization Admin.",
   USER_ORG_ADMIN_FORBIDDEN: "Only the Organization Owner can assign the Organization Admin role.",
   USER_OWNER_PROTECTED: "The organization owner cannot be modified from the users list.",
@@ -67,6 +71,7 @@ export const ERROR_MESSAGES = {
   MASTER_DATA_CATEGORY_INVALID: "Invalid master data category.",
   MASTER_DATA_NAME_INVALID: "Name must be at least 2 characters.",
   MASTER_DATA_NAME_EXISTS: "An item with this name already exists in this category.",
+  MASTER_DATA_CODE_EXISTS: "An item with this code already exists in this category.",
   MASTER_DATA_IN_USE: "This item is assigned to users and cannot be deleted.",
   MASTER_DATA_NO_FIELDS: "No fields were provided to update.",
 
@@ -97,12 +102,75 @@ export const ERROR_MESSAGES = {
   OWNERSHIP_REJECT_REASON_REQUIRED: "Please provide a reason for rejecting this request.",
 
   COURSE_NOT_FOUND: "Course not found.",
+  COURSE_FORBIDDEN: "You can only manage courses you created.",
+  COURSE_BLOCKED: "This course has been blocked by an administrator.",
+  COURSE_ALREADY_PUBLISHED: "This course is already published.",
+  COURSE_EMPTY_CANNOT_PUBLISH:
+    "Add at least one module with a lesson before publishing this course.",
+  COURSE_INVALID_ID: "Invalid course identifier.",
+  COURSE_BLOCK_REASON_REQUIRED: "Please provide a reason for blocking this course.",
+  COURSE_REVIEW_REQUIRED:
+    "This course must be approved by a content reviewer before it can be published.",
+  COURSE_REVIEW_PENDING: "This course is already awaiting content review.",
+  COURSE_REVIEW_APPROVED: "This course is already approved and ready to publish.",
+  COURSE_REVIEW_NOT_PENDING: "There is no pending review to decide on for this course.",
+  COURSE_REVIEW_NOT_ASSIGNED: "Only the assigned content reviewer can review this course.",
+  COURSE_REVIEW_INVALID: "This review action is not valid for the course's current state.",
+  COURSE_REVIEWER_INVALID: "Select a content reviewer from your organization.",
+  COURSE_REVIEWER_UNAVAILABLE:
+    "No content reviewer is available. Ask an admin to assign someone the Content Reviewer role.",
+  COURSE_REVIEW_NOTE_REQUIRED: "Tell the instructor what needs to change.",
+  NOTIFICATION_NOT_FOUND: "Notification not found.",
+  ENROLLMENT_NOT_PENDING: "This request has already been decided.",
+  ENROLLMENT_ALREADY_ACTIVE: "This learner already has access to that course.",
+  MODULE_NOT_FOUND: "Module not found.",
+  MODULE_ORDER_INVALID: "The reorder request must include every module in this course exactly once.",
   ENROLLMENT_NOT_FOUND: "Enrollment not found.",
+  ENROLLMENT_REQUIRED: "Enroll in this course to access this lesson.",
   QUIZ_NOT_FOUND: "Quiz not found.",
+  MOCK_TEST_NOT_FOUND: "Mock test not found.",
+  MOCK_TEST_NO_CONTENT: "This course has no lesson content yet to generate a mock test from.",
+  COURSE_NO_CONTENT: "This course has no lesson content yet.",
+  MOCK_TEST_TIME_EXPIRED: "This attempt was submitted after the allowed time window.",
   LESSON_NOT_FOUND: "Lesson not found.",
+
+  SLOT_TIME_INVALID: "End time must be after the start time.",
+  SLOT_NOT_FOUND: "Slot not found.",
+  SLOT_NOT_AVAILABLE: "This slot is no longer available.",
+  SLOT_SELF_BOOK: "You cannot book your own slot.",
+
+  QUESTION_NOT_FOUND: "Question not found.",
+  QUESTION_CLOSED: "This question is closed to new answers.",
+  ANSWER_NOT_FOUND: "Answer not found.",
+
+  MENTOR_PROFILE_NOT_FOUND: "Mentor profile not found.",
+  MENTORSHIP_SELF_REQUEST: "You cannot request mentorship from yourself.",
+  MENTORSHIP_REQUEST_EXISTS: "You already have a pending request with this mentor.",
+  MENTORSHIP_REQUEST_NOT_FOUND: "Mentorship request not found.",
+  MENTORSHIP_REQUEST_RESOLVED: "This request has already been responded to.",
+
+  MENTORSHIP_TICKET_NOT_FOUND: "Ticket not found.",
+  MENTORSHIP_TICKET_NOT_OPEN: "This ticket has already been claimed.",
+  MENTORSHIP_TICKET_NOT_ASSIGNED: "This ticket isn't assigned to a mentor yet.",
+  MENTORSHIP_TICKET_CLOSED: "This ticket is closed.",
+  MENTORSHIP_TICKET_NOT_CLOSED: "This ticket isn't closed.",
+
+  LIVE_SESSION_NOT_FOUND: "Live session not found.",
+  LIVE_SESSION_CANCELLED: "This live session has been cancelled.",
+  LESSON_ORDER_INVALID: "The reorder request must include every lesson in this module exactly once.",
+  LESSON_NO_CONTENT: "This lesson has no uploaded file yet.",
 
   UPLOAD_FILE_TYPE_INVALID: "This file type is not allowed.",
   UPLOAD_FILE_TOO_LARGE: "The file is too large. Please choose a smaller file.",
+  UPLOAD_FILE_UNEXPECTED: "Unexpected file upload. Send exactly one file in the 'file' field.",
+  UPLOAD_FILE_REQUIRED: "Please choose a file to upload.",
+  UPLOAD_NOT_COMPLETED: "The upload did not finish. Please try uploading the file again.",
+  STORAGE_NOT_CONFIGURED:
+    "File storage is not configured on the server. Contact your administrator.",
+  STORAGE_CREDENTIALS_REJECTED:
+    "File storage rejected the server's credentials. Contact your administrator.",
+  STORAGE_KEY_INVALID: "Invalid file reference.",
+  STORAGE_UNAVAILABLE: "File storage is temporarily unavailable. Please try again shortly.",
   AI_SERVICE_ERROR: "We couldn't complete the AI request. Please try again later.",
 
   VALIDATION_EMAIL_INVALID: "Please enter a valid email address.",

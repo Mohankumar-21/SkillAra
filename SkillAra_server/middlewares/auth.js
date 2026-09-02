@@ -12,6 +12,8 @@ export { requireRole } from "../middleware/requireRole.js";
 export { requireTenantUser } from "../middleware/requireTenantUser.js";
 export { requireSuperadmin } from "../middleware/requireSuperadmin.js";
 export { scopeTenant } from "../middleware/scopeTenant.js";
+export { requirePermission } from "../middleware/requirePermission.js";
+export { requireOwner } from "../middleware/requireOwner.js";
 import { sendError } from "../utils/helper.js";
 import { getRequestTenantId } from "../utils/requestTenant.js";
 
@@ -22,6 +24,10 @@ import { getRequestTenantId } from "../utils/requestTenant.js";
  */
 export function requireTenant(req, res, next) {
   if (req.user?.type === "superadmin" || req.user?.role === "SUPER_ADMIN") {
+    const tenantId = getRequestTenantId(req);
+    if (tenantId) {
+      req.tenantId = tenantId;
+    }
     return next();
   }
 

@@ -6,7 +6,7 @@ import { hashPassword } from "../services/password.js";
 import { writeAuditLog } from "../services/auditLog.js";
 import { normalizeTenantForApi, booleanToTenantStatus, isTenantActive } from "../utils/tenantMapper.js";
 import { extractSubdomainFromRequest } from "../utils/resolve-tenant-request.js";
-import { getPlanById, buildPlanNameMap } from "../services/planService.js";
+import { getPlanById, buildPlanMap, listPlans } from "../services/planService.js";
 import { seedNewTenantDefaults } from "../services/tenantSeedService.js";
 import { getTenantRoleBySlug } from "../services/roleService.js";
 
@@ -58,9 +58,6 @@ export const createTenant = async (req, res, next) => {
     const adminEmail = (admin?.email || email || "").toLowerCase().trim();
     const adminPassword =
       admin?.password || process.env.DEFAULT_TENANT_ADMIN_PASSWORD || "ChangeMe#12345";
-    if (admin?.role && admin.role !== "TENANT_ADMIN") {
-      return sendError(res, "TENANT_OWNER_ROLE_REQUIRED", 400);
-    }
 
     await seedNewTenantDefaults(tenantData._id);
     const ownerRole = await getTenantRoleBySlug(tenantData._id, "organization-owner");
@@ -100,7 +97,7 @@ export const createTenant = async (req, res, next) => {
 export const listTenants = async (req, res, next) => {
   try {
     const tenants = await Tenant.find({}).sort({ createdAt: -1 }).lean();
-    const planMap = await buildPlanNameMap();
+    const planMap = await buildPlanMap();
 
     const data = tenants.map((t) =>
       normalizeTenantForApi(t, planMap.get(String(t.planId)) || t.plan)
@@ -120,7 +117,7 @@ export const getTenant = async (req, res, next) => {
     if (!tenant) {
       return sendError(res, "TENANT_NOT_FOUND", 404);
     }
-    const planMap = await buildPlanNameMap();
+    const planMap = await buildPlanMap();
     const data = normalizeTenantForApi(tenant, planMap.get(String(tenant.planId)) || tenant.plan);
     return res.status(200).send(prepareResponseMsg(data, true, getMessage(103), 200));
   } catch (err) {
@@ -164,7 +161,7 @@ export const updateTenant = async (req, res, next) => {
     }
 
     await tenant.save();
-    const planMap = await buildPlanNameMap();
+    const planMap = await buildPlanMap();
     const data = normalizeTenantForApi(
       tenant.toObject(),
       planMap.get(String(tenant.planId)) || tenant.plan
@@ -226,8 +223,18 @@ export const resolveTenant = async (req, res) => {
     return sendError(res, "TENANT_NOT_FOUND", 404);
   }
 
+  let planDoc = null;
+  if (tenant.planId) {
+    planDoc = await getPlanById(tenant.planId);
+  }
+  if (!planDoc) {
+    const plans = await listPlans();
+    planDoc = plans.find(p => p.name === (tenant.plan || "FREE").toUpperCase());
+  }
+  
   const tenantPayload = normalizeTenantForApi(
-    tenant.toObject ? tenant.toObject() : tenant
+    tenant.toObject ? tenant.toObject() : tenant,
+    planDoc
   );
 
   const resp = prepareResponseMsg(
@@ -239,19 +246,45 @@ export const resolveTenant = async (req, res) => {
   return res.status(200).send(resp);
 };
 
-const RESERVED = new Set(["www", "admin", "api"]);
+const RESERVED = new Set([
+  "www",
+  "admin",
+  "api",
+  "app",
+  "mail",
+  "support",
+  "help",
+  "blog",
+  "status",
+  "cdn",
+  "static",
+  "assets",
+]);
 
+/** Public subdomain check — always 200 for valid format (availability / workspace lookup). */
 export const checkTenantSubdomain = async (req, res) => {
   const sub = String(req.params.subdomain || "")
     .trim()
     .toLowerCase();
 
-  if (!sub || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(sub)) {
+  if (!sub || sub.length < 3 || sub.length > 15 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(sub) || /--/.test(sub)) {
     return sendError(res, "TENANT_WORKSPACE_INVALID", 400);
   }
 
   if (RESERVED.has(sub)) {
-    return sendError(res, "TENANT_WORKSPACE_NOT_FOUND", 404, { exists: false });
+    return res.status(200).send(
+      prepareResponseMsg(
+        {
+          exists: false,
+          available: false,
+          reserved: true,
+          sub_domain: sub,
+        },
+        true,
+        "Subdomain is reserved",
+        200
+      )
+    );
   }
 
   const tenant = await Tenant.findOne({
@@ -259,25 +292,36 @@ export const checkTenantSubdomain = async (req, res) => {
   }).select("name subdomain sub_domain status logo tenant_name");
 
   if (!tenant) {
-    return sendError(res, "TENANT_WORKSPACE_NOT_FOUND", 404, { exists: false });
+    return res.status(200).send(
+      prepareResponseMsg(
+        {
+          exists: false,
+          available: true,
+          sub_domain: sub,
+        },
+        true,
+        "Subdomain is available",
+        200
+      )
+    );
   }
 
   const isInactive =
     tenant.status === "suspended" || tenant.status === false || tenant.status === "inactive";
-  if (isInactive) {
-    return sendError(res, "TENANT_WORKSPACE_NOT_FOUND", 404, { exists: false });
-  }
 
   return res.status(200).send(
     prepareResponseMsg(
       {
         exists: true,
+        available: false,
+        inactive: isInactive,
         tenant_name: tenant.name || tenant.tenant_name,
         sub_domain: tenant.subdomain || tenant.sub_domain,
         logo: tenant.logo,
+        status: tenant.status,
       },
       true,
-      "Workspace found",
+      isInactive ? "Workspace exists but is inactive" : "Workspace found",
       200
     )
   );

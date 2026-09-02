@@ -7,6 +7,7 @@ import express from "express";
 import { z } from "zod";
 import {
   listUsers,
+  listStudents,
   createUser,
   getUser,
   updateUser,
@@ -14,7 +15,7 @@ import {
   deleteUser,
   updateMyProfile,
 } from "../controllers/userController.js";
-import { requireAuth, requireRole, requireTenant } from "../middlewares/auth.js";
+import { requireAuth, requireTenant, requirePermission } from "../middlewares/auth.js";
 import { isTenantAdminUser } from "../utils/user.js";
 import { checkPlanLimits } from "../middlewares/checkPlanLimits.js";
 import { sendError } from "../utils/helper.js";
@@ -37,7 +38,6 @@ const createUserSchema = z.object({
     phone: z.string().trim().max(30).optional(),
     employeeId: z.string().trim().max(50).optional(),
     departmentId: objectId.nullable().optional(),
-    designationId: objectId.nullable().optional(),
     profilePhoto: z.string().max(500_000).optional(),
   });
 
@@ -49,7 +49,6 @@ const updateUserSchema = z
     phone: z.string().trim().max(30).optional(),
     employeeId: z.string().trim().max(50).optional(),
     departmentId: objectId.nullable().optional(),
-    designationId: objectId.nullable().optional(),
     profilePhoto: z.string().max(500_000).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, { message: "No fields to update" });
@@ -69,7 +68,7 @@ function validate(schema) {
 }
 
 function canAccessUser(req, res, next) {
-  if (isTenantAdminUser(req.user) || req.user?.role === "ORG_ADMIN") {
+  if (isTenantAdminUser(req.user) || req.user?.role === "ORG_ADMIN" || req.user?.role === "SUPER_ADMIN") {
     return next();
   }
   if (String(req.params.id) === String(req.user._id || req.user.id)) return next();
@@ -80,8 +79,8 @@ router.get(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("users", "view"),
   listUsers
 );
 
@@ -94,12 +93,23 @@ router.patch(
   updateMyProfile
 );
 
+/** Instructor-safe roster picker — students only, minimal fields. Must stay ahead of
+ *  GET "/:id" or "students" would be swallowed as an id param. */
+router.get(
+  "/students",
+  requireDb,
+  requireAuth,
+  requireTenant,
+  requirePermission("learners", "view"),
+  listStudents
+);
+
 router.post(
   "/",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("users", "create"),
   checkPlanLimits({ resource: "users" }),
   validate(createUserSchema),
   createUser
@@ -120,8 +130,8 @@ router.patch(
   "/:id/status",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("users", "manage"),
   validate(statusSchema),
   updateUserStatus
 );
@@ -130,8 +140,8 @@ router.delete(
   "/:id",
   requireDb,
   requireAuth,
-  requireRole("TENANT_ADMIN", "ORG_ADMIN"),
   requireTenant,
+  requirePermission("users", "delete"),
   deleteUser
 );
 

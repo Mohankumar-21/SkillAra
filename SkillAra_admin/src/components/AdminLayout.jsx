@@ -1,47 +1,125 @@
-import { Link, Outlet } from "react-router-dom";
-import { useAuth } from "../context/AuthContext.jsx";
-import Sidebar from "./Sidebar.jsx";
+import { useEffect, useRef, useState } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+import Sidebar, { useSidebarCollapsed } from "./Sidebar.jsx";
+import UserMenu from "./UserMenu.jsx";
+import Icon from "./ui/Icon.jsx";
+import Breadcrumb from "./ui/Breadcrumb.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 
+const PAGE_TITLES = {
+  "/": "Dashboard",
+  "/tenants": "Organizations",
+  "/tenants/new": "New organization",
+  "/billing": "Billing and plans",
+  "/organization-types": "Organization types",
+  "/roles": "Roles and permissions",
+  "/ownership-transfers": "Ownership transfers",
+  "/analytics": "Analytics",
+  "/ai-system": "AI and system",
+  "/settings": "Settings",
+};
+
+/**
+ * Breadcrumbs appear only where the hierarchy is genuinely three levels deep
+ * (`breadcrumb-web`). Top-level pages show their title alone.
+ */
+function crumbsFor(pathname) {
+  if (pathname === "/tenants/new") {
+    return [
+      { label: "Organizations", to: "/tenants" },
+      { label: "New organization" },
+    ];
+  }
+  if (pathname.startsWith("/tenants/") && pathname.endsWith("/edit")) {
+    return [
+      { label: "Organizations", to: "/tenants" },
+      { label: "Edit organization" },
+    ];
+  }
+  return null;
+}
+
+function titleFor(pathname) {
+  if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
+  if (pathname.startsWith("/tenants/")) return "Organization";
+  return "Admin";
+}
+
 export default function AdminLayout() {
-  const { user, superAdmin, logout } = useAuth();
   useDocumentTitle("SkillAra Admin Panel");
+  const { pathname } = useLocation();
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const mainRef = useRef(null);
+
+  const pageTitle = titleFor(pathname);
+  const crumbs = crumbsFor(pathname);
+
+  /* Move focus to the main region after a route change so screen reader users
+     land on the new content rather than back at the top of the document
+     (`focus-on-route-change`). */
+  useEffect(() => {
+    mainRef.current?.focus();
+  }, [pathname]);
+
+  /* The shell owns scrolling: <main> is the only scroll container. Locking the
+     body while the shell is mounted guarantees a single scrollbar no matter
+     what a page renders, and is restored on unmount so the login route (which
+     is a normal scrolling document) is unaffected. */
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
 
   return (
-    <div className="admin-shell-bg flex min-h-screen">
-      <Sidebar />
+    <div className="flex h-full overflow-hidden bg-canvas">
+      <a
+        href="#main-content"
+        className="sr-only z-[100] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:rounded-control focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-brand-fg"
+      >
+        Skip to main content
+      </a>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="admin-header">
-          <div className={`flex shrink-0 items-center gap-3 ml-auto`}>
-            {user && (
-              <Link to={superAdmin ? "/" : "/profile"} className="admin-header-user">
-                <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
-                  {user.profilePhoto ? (
-                    <img src={user.profilePhoto} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    (user.name?.[0] || user.email?.[0] || "?").toUpperCase()
-                  )}
-                </span>
-                <span className="hidden max-w-[180px] truncate text-sm font-medium text-slate-700 md:inline">
-                  {user.name || user.email}
-                </span>
-              </Link>
-            )}
-            <button type="button" onClick={logout} className="admin-btn-logout">
-              <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden="true">
-                <path
-                  fillRule="evenodd"
-                  d="M3 4.25A2.25 2.25 0 0 1 5.25 2h5.5A2.25 2.25 0 0 1 13 4.25v2a.75.75 0 0 1-1.5 0v-2a.75.75 0 0 0-.75-.75h-5.5a.75.75 0 0 0-.75.75v11.5c0 .414.336.75.75.75h5.5a.75.75 0 0 0 .75-.75v-2a.75.75 0 0 1 1.5 0v2A2.25 2.25 0 0 1 10.75 18h-5.5A2.25 2.25 0 0 1 3 15.75V4.25Zm6.22 3.22a.75.75 0 0 1 1.06 0l3 3a.75.75 0 0 1 0 1.06l-3 3a.75.75 0 1 1-1.06-1.06L10.94 12 8.28 9.34a.75.75 0 0 1 0-1.06Zm3.28-4.47a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0V5.56l-3.72 3.72a.75.75 0 1 1-1.06-1.06l3.72-3.72h-2.19a.75.75 0 0 1-.75-.75Z"
-                  clipRule="evenodd"
-                />
-              </svg>
-              Logout
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapsed}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-ink-muted transition-colors duration-200 ease-standard hover:bg-surface-sunken hover:text-ink lg:hidden"
+            >
+              <Icon name="menu" size={18} />
             </button>
+
+            <div className="min-w-0">
+              {crumbs ? (
+                <Breadcrumb items={crumbs} />
+              ) : (
+                <p className="truncate text-sm font-semibold text-ink">{pageTitle}</p>
+              )}
+            </div>
           </div>
+
+          <UserMenu />
         </header>
 
-        <main className="admin-main flex-1 overflow-auto p-8">
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-6 lg:p-8"
+        >
           <Outlet />
         </main>
       </div>

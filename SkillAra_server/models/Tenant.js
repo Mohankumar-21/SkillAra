@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import embeddedRoleSchema from "./embeddedRole.js";
-import embeddedLookupSchema from "./embeddedLookup.js";
+import { embeddedLookupSchema } from "./embeddedLookup.js";
 
 export const TENANT_STATUSES = ["active", "suspended"];
 export const SUBSCRIPTION_STATUSES = ["ACTIVE", "TRIAL", "EXPIRED"];
@@ -88,10 +88,30 @@ const tenantSchema = new mongoose.Schema(
       type: [embeddedLookupSchema],
       default: () => [],
     },
-    /** User.designationId references designations[]._id */
-    designations: {
-      type: [embeddedLookupSchema],
-      default: () => [],
+    /**
+     * When true, anyone can create a learner account on this workspace's subdomain
+     * via POST /api/auth/signup. When false, students must be invited by an admin.
+     * Self-signup only ever produces the Student role — staff are always invited.
+     */
+    allowStudentSignup: {
+      type: Boolean,
+      default: true,
+    },
+    /** Prevents tenant master data defaults from being re-seeded after initial provisioning. */
+    masterDataInitialized: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    /**
+     * Running total of storage used by this tenant across all B2 uploads (MB).
+     * Incremented on each successful file upload, decremented on deletion.
+     * Used for plan-limit enforcement (checkPlanLimits storageLimit check).
+     */
+    storageUsedMb: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
   },
   {
@@ -100,7 +120,7 @@ const tenantSchema = new mongoose.Schema(
   }
 );
 
-tenantSchema.index({ email: 1 }, { sparse: true });
+tenantSchema.index({ email: 1 }, { unique: true, sparse: true });
 
 const Tenant = mongoose.model("Tenant", tenantSchema);
 export default Tenant;

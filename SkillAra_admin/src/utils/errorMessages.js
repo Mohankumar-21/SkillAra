@@ -29,7 +29,9 @@ export const ERROR_MESSAGES = {
   TENANT_NOT_FOUND: "We couldn't find that organization. Check the workspace URL.",
   TENANT_INVALID_ID: "Invalid organization identifier.",
   TENANT_EXISTS: "An organization with this domain, subdomain, or email already exists.",
-  TENANT_EMAIL_IN_USE: "This email is already in use by another organization.",
+  TENANT_EMAIL_IN_USE: "This contact email is already used by another organization.",
+  TENANT_OWNER_EMAIL_IN_USE:
+    "This owner email is already used as another organization's contact email. Use the contact email, or a different owner email.",
   TENANT_OWNER_ROLE_REQUIRED: "The organization owner must have the Organization Owner role.",
   TENANT_WORKSPACE_INVALID: "Invalid workspace name.",
   TENANT_WORKSPACE_NOT_FOUND: "Workspace not found.",
@@ -107,13 +109,18 @@ function isUserFacingMessage(message) {
 export function getApiErrorMessage(err) {
   const response = err?.response?.data;
   const msg = response?.message;
+  const detail = response?.data?.detail;
 
-  if (msg?.errorKey && ERROR_MESSAGES[msg.errorKey]) {
-    return ERROR_MESSAGES[msg.errorKey];
+  if (detail && isUserFacingMessage(detail)) {
+    return detail.trim();
   }
 
   if (msg?.errorMessage && isUserFacingMessage(msg.errorMessage)) {
     return msg.errorMessage.trim();
+  }
+
+  if (msg?.errorKey && ERROR_MESSAGES[msg.errorKey]) {
+    return ERROR_MESSAGES[msg.errorKey];
   }
 
   if (!err?.response) {

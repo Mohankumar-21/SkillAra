@@ -1,5 +1,8 @@
 # SkillAra Admin Panel
 
+> Platform-operator app. For how the three SkillAra apps fit together, see the
+> [workspace README](../README.md).
+
 React frontend for **platform super administrators** — create and manage organizations, organization types, platform roles, and ownership transfers.
 
 > **Note:** Organization owners and org admins use the **client app** at `{subdomain}.localhost:5173/admin`, not this panel. This app runs on plain `localhost:5174` only (tenant subdomains are redirected away).
@@ -53,10 +56,29 @@ VITE_API_URL=
 - **Organization types** — `/organization-types` (CRUD via super-admin API)
 - **Platform roles & permissions** — `/roles` (embedded on super-admin catalog)
 
+### Course catalog oversight
+
+`/courses` is the only screen in the product that reads courses **without** a tenant
+filter. It exists so platform staff can see what every organization is publishing and
+take a course down when it violates policy.
+
+- Cross-tenant listing with search, status, and blocked/allowed filters
+- Headline counts: total, published, drafts, archived, blocked
+- **Unpublish** — forces a course back to `DRAFT` in its tenant
+- **Block** — requires a reason, hides the course from learners immediately, and
+  prevents the instructor re-publishing it. The reason is shown to the instructor.
+
+Backed by `/api/superadmin/courses`, which is `requireSuperadmin` on every route —
+that guard is the only thing bounding the cross-tenant scope.
+
+Blocking is deliberately separate from `status`: it does not overwrite the
+instructor's own draft/published intent, so unblocking restores what they had.
+
 ### Operations
 
 - Ownership transfer request review
 - Dashboard (summary; more analytics planned)
+- `/moderation` — reported-content queue (currently mock data, not yet API-backed)
 
 All dropdowns for **org types** and **plans** in the create-tenant flow load from the API — no hardcoded option lists.
 
@@ -85,7 +107,7 @@ src/
 │   ├── roles/              # Permission matrix
 │   └── ui/
 ├── context/AuthContext.jsx
-├── pages/                  # Tenants, OrganizationTypes, RolesPermissions, …
+├── pages/                  # Tenants, Courses, OrganizationTypes, RolesPermissions, …
 └── utils/
 ```
 

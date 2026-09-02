@@ -60,3 +60,9 @@ export async function checkWorkspace(subdomain) {
 }
 
 export { refreshAccessToken, setAccessToken, clearAccessToken };
+
+/** Self-service profile update. Returns the refreshed session user (with permissions). */
+export async function updateMyProfile(payload) {
+  const res = await api.patch("/api/users/me/profile", payload);
+  return getData(res);
+}
